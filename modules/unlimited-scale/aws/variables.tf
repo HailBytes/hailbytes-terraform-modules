@@ -269,7 +269,7 @@ variable "enable_flow_logs" {
 }
 
 variable "access_log_retention_days" {
-  description = "CloudWatch log retention in days for ALB access logs and VPC Flow Logs."
+  description = "Days before ALB access log objects expire from the S3 bucket. Does not affect VPC Flow Logs, whose CloudWatch log group retention is fixed at 30 days."
   type        = number
   default     = 90
 }
