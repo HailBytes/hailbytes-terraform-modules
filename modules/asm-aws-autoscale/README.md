@@ -20,6 +20,10 @@ module "hailbytes_asm" {
 
 Before applying, subscribe to the **HailBytes ASM (Attack Surface Management)** listing on AWS Marketplace. See the [top-level README](../../README.md#marketplace-subscriptions) for the subscription links.
 
+## VPC Flow Log retention
+
+When `enable_flow_logs` is true (the default), the CloudWatch log group `/aws/vpc-flow-logs/<name_prefix>` keeps events for `flow_log_retention_days` days (default `30`). The value must be one CloudWatch Logs accepts (`0` = never expire, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653); anything else fails at plan time. Changing it updates the log group in place.
+
 ## Inputs and outputs
 
 See [`variables.tf`](variables.tf) and [`outputs.tf`](outputs.tf) in this directory. They mirror the inner module's surface, minus the hardcoded `product` variable.
