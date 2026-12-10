@@ -16,7 +16,7 @@ These modules ship with security-conservative defaults. You should have to expli
 
 ## Network
 
-- **Security groups / NSGs** default to **deny all** inbound. Required ports are opened only to the CIDRs you pass in `allowed_cidrs`: the public frontend (443), the application port behind it (SAT 3333, ASM 443 — see `admin_port`), and 5432 between VMs and the database. On the `single-vm` tier there is no load balancer, so the application port *is* the public frontend. Wide-open `0.0.0.0/0` requires `allow_internet_ingress = true` and emits a deprecation warning.
+- **Security groups / NSGs** default to **deny all** inbound. Required ports are opened only to the CIDRs you pass in `allowed_cidrs`: the public frontend (443), the application port behind it (SAT 3333, ASM 443 — see `admin_port`), and 5432 between VMs and the database. On the `single-vm` tier there is no load balancer, so the application port *is* the public frontend. On the `single-vm` tier only, wide-open `0.0.0.0/0` in `allowed_cidrs` is dropped unless `allow_internet_ingress = true`; no warning is emitted. The `ha-hot-hot` and `unlimited-scale` tiers have no such gate today ([#68](https://github.com/HailBytes/hailbytes-terraform-modules/issues/68)): `allowed_cidrs` is used as given, so `0.0.0.0/0` there opens the frontend to the internet without any flag.
 - **The SAT phishing/landing surface (port 80, `phish_port`) is a separate rule governed by its own `phish_allowed_cidrs`**, so it can be revoked independently of the admin console. It defaults to `null`, inheriting `allowed_cidrs`. Which tiers open it, per product:
 
   | Tier | SAT phishing frontend | Governed by |
