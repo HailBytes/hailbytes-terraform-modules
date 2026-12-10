@@ -1412,8 +1412,19 @@ resource "aws_ssm_document" "pre_patch_backup" {
             "BUCKET='{{ bucketName }}'",
             "if [ -n \"$BUCKET\" ]; then export AWS_S3_BUCKET=\"$BUCKET\"; fi",
             "export AWS_S3_PREFIX=\"${local.backup_object_prefix}$${TS}\"",
-            "export HAILBYTES_DB_SECRET_ARN='${aws_secretsmanager_secret.db.arn}'",
             "export AWS_DEFAULT_REGION='${data.aws_region.current.id}'",
+            # ha-pre-patch-backup.sh needs libpq coordinates and a password, or it
+            # exits 1 before pg_dump runs (#83). Resolve them from the same
+            # Secrets Manager secret the app reads, matching the Azure document.
+            "DB_SECRET=$(aws secretsmanager get-secret-value --secret-id '${aws_secretsmanager_secret.db.arn}' --query SecretString --output text)",
+            "export HAILBYTES_SAT_DB_HOST=\"$(echo \"$DB_SECRET\" | jq -r .host)\"",
+            "export HAILBYTES_SAT_DB_PORT=\"$(echo \"$DB_SECRET\" | jq -r .port)\"",
+            "export HAILBYTES_SAT_DB_USER=\"$(echo \"$DB_SECRET\" | jq -r .username)\"",
+            "export HAILBYTES_SAT_DB_NAME=\"$(echo \"$DB_SECRET\" | jq -r .dbname)\"",
+            "export PGSSLMODE=\"$(echo \"$DB_SECRET\" | jq -r .sslmode)\"",
+            "export PGPASSWORD=\"$(echo \"$DB_SECRET\" | jq -r .password)\"",
+            "unset DB_SECRET",
+            "for v in HAILBYTES_SAT_DB_HOST HAILBYTES_SAT_DB_USER HAILBYTES_SAT_DB_NAME PGPASSWORD; do if [ -z \"$${!v}\" ] || [ \"$${!v}\" = null ]; then echo \"ERROR: $v could not be read from the DB secret; check the instance role can read it.\" >&2; exit 1; fi; done",
             "if [ -x /opt/hailbytes/bin/ha-pre-patch-backup.sh ]; then sudo -E /opt/hailbytes/bin/ha-pre-patch-backup.sh; else echo 'ERROR: /opt/hailbytes/bin/ha-pre-patch-backup.sh not present on this AMI. Rebuild from main; the Packer provision.sh now installs the script.' >&2; exit 1; fi",
             "SNAP_ID='{{ snapshotIdentifier }}'",
             "if [ -z \"$SNAP_ID\" ]; then SNAP_ID=\"${local.name_prefix}-pre-patch-$${TS}\"; fi",
