@@ -1602,7 +1602,7 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
 resource "aws_cloudwatch_log_group" "flow_logs" {
   count             = var.enable_flow_logs ? 1 : 0
   name              = "/aws/vpc-flow-logs/${local.name_prefix}"
-  retention_in_days = 30
+  retention_in_days = var.flow_log_retention_days
   kms_key_id        = var.enable_customer_managed_key ? aws_kms_key.main[0].arn : null
   tags              = local.common_tags
 }

@@ -166,6 +166,10 @@ for r in $(terraform output -json db_read_endpoints | jq -r '.[]'); do
 done
 ```
 
+## VPC Flow Log retention
+
+When `enable_flow_logs` is true (the default), the CloudWatch log group `/aws/vpc-flow-logs/<name_prefix>` keeps events for `flow_log_retention_days` days (default `30`). The value must be one CloudWatch Logs accepts (`0` = never expire, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653); anything else fails at plan time. Changing it updates the log group in place.
+
 ## Inputs / Outputs
 
 See [`variables.tf`](variables.tf) and [`outputs.tf`](outputs.tf).

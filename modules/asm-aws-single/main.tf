@@ -20,6 +20,7 @@ module "this" {
   enable_snapshots            = var.enable_snapshots
   marketplace_product_code    = var.marketplace_product_code
   enable_flow_logs            = var.enable_flow_logs
+  flow_log_retention_days     = var.flow_log_retention_days
 
   # Patching and migration safety
   create_backup_bucket                      = var.create_backup_bucket

@@ -170,8 +170,19 @@ variable "enable_flow_logs" {
   default     = true
 }
 
+variable "flow_log_retention_days" {
+  description = "Days the VPC Flow Logs CloudWatch log group retains events. Must be a CloudWatch Logs retention value; 0 means never expire. Ignored when enable_flow_logs is false."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = contains([0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.flow_log_retention_days)
+    error_message = "flow_log_retention_days must be one of the CloudWatch Logs retention values: 0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653."
+  }
+}
+
 variable "access_log_retention_days" {
-  description = "Days before ALB access log objects expire from the S3 bucket. Does not affect VPC Flow Logs, whose CloudWatch log group retention is fixed at 30 days."
+  description = "Days before ALB access log objects expire from the S3 bucket. Does not affect VPC Flow Logs, whose CloudWatch log group retention is set by flow_log_retention_days."
   type        = number
   default     = 90
 }

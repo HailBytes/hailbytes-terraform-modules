@@ -28,6 +28,7 @@ module "this" {
   enable_customer_managed_key     = var.enable_customer_managed_key
   alb_min_tls_version             = var.alb_min_tls_version
   enable_flow_logs                = var.enable_flow_logs
+  flow_log_retention_days         = var.flow_log_retention_days
   access_log_retention_days       = var.access_log_retention_days
   marketplace_product_code        = var.marketplace_product_code
   enable_http_redirect            = var.enable_http_redirect
