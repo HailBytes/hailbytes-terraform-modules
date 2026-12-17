@@ -48,7 +48,11 @@ do_()  { printf '%sDO THIS%s         %s\n' "$C_BLD" "$C_OFF" "$*"; }
 cont() { printf '                %s\n' "$*"; }
 cmd()  { printf '                %s%s%s\n' "$C_GRN" "$*" "$C_OFF"; }
 fwd()  { printf '  | %s\n' "$*"; }
-has()  { grep -qiF -- "$1" "$LOG"; }
+# Not `grep -iF`: that combination aborts in Git Bash on Windows, and every failure
+# then read as one this script does not know.
+lower() { tr '[:upper:]' '[:lower:]'; }
+LOG_LC="$(lower < "$LOG")"
+has()  { case "$LOG_LC" in *"$(printf '%s' "$1" | lower)"*) return 0 ;; esac; return 1; }
 
 # Which cloud is this? Only used to avoid offering AWS advice on an Azure
 # failure and vice versa.
