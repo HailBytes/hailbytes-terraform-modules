@@ -180,8 +180,8 @@ variable "db_mode" {
   type        = string
   default     = "rds"
   validation {
-    condition     = contains(["rds", "ec2"], var.db_mode)
-    error_message = "db_mode must be one of: rds, ec2."
+    condition     = contains(["rds", "ec2", "external"], var.db_mode)
+    error_message = "db_mode must be one of: rds, ec2, external."
   }
 }
 

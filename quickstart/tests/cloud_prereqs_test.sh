@@ -305,7 +305,7 @@ out="$( export MOCK_SCENARIO=eips_full; bash "${REPO}/quickstart/preflight-aws.s
 check "aws: the closing lines repeat a shortage" "$(grep -c '\* Elastic IPs: 4 used of 5' <<<"$out")" "1"
 check "aws: and never call that complete" "$(grep -c 'Preflight complete' <<<"$out")" "0"
 out="$( export MOCK_SCENARIO=no_quota; bash "${REPO}/quickstart/preflight-azure.sh" ha 2>&1 | summary )"
-check "azure: the closing lines repeat a shortage" "$(grep -c '\* vCPU quota: 2 of standardDSv3Family' <<<"$out")" "1"
+check "azure: the closing lines repeat a shortage" "$(grep -c '\* vCPU quota for Standard_D2s_v3 in .*: 2 available' <<<"$out")" "1"
 out="$( export MOCK_SCENARIO=happy; bash "${REPO}/quickstart/preflight-azure.sh" ha 2>&1 | summary )"
 check "azure: a clean run says so" "$(grep -c 'No problems found' <<<"$out")" "1"
 

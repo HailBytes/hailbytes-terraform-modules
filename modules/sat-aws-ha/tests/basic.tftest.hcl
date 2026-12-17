@@ -90,3 +90,19 @@ run "wrapper_outputs_populated" {
     error_message = "flow_log_group_name output must be non-empty when enable_flow_logs is true (the default)"
   }
 }
+
+# The core module takes three database modes; this wrapper refused the third.
+run "an_external_database_is_accepted" {
+  command = plan
+
+  variables {
+    db_mode              = "external"
+    external_db_host     = "db.example.com"
+    external_db_password = "not-a-real-password"
+  }
+
+  assert {
+    condition     = output.db_endpoint != null
+    error_message = "db_mode = external must reach the core module"
+  }
+}

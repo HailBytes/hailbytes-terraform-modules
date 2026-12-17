@@ -511,7 +511,7 @@ if [ -z "$current" ] || [ -z "$limit" ]; then
         echo "  ${quota_count} other families are. This is a real answer, not a"
         echo "  failed read: ${VM_SKU} cannot be deployed here at all, whatever"
         echo "  quota is granted. Pick a size from a family this region has."
-        problem "${VM_SKU} is not offered in ${LOCATION}. Use a size from another family."
+        problem "${VM_SKU} cannot be deployed in ${LOCATION}. Use a size from another family."
     else
         echo "  ${quota_family} is listed in ${LOCATION}, but its numbers did not"
         echo "  parse. Treat this as unknown, not as sufficient."
@@ -526,7 +526,7 @@ else
         echo "  NOT ENOUGH. This deployment needs ${needed} and can get ${available}."
         echo "  Request an increase in the portal (Subscription > Usage + quotas)"
         echo "  before the deployment call -- approval is not instant."
-        problem "vCPU quota: ${available} of ${quota_family} available in ${LOCATION}, this tier needs ${needed}. Request an increase, or use a size from another family."
+        problem "vCPU quota for ${VM_SKU} in ${LOCATION}: ${available} available, this tier needs ${needed}. Request an increase, or use a size from another family."
     else
         echo "  Sufficient for the default sizing."
     fi

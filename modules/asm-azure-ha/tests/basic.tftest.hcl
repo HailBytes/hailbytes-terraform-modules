@@ -119,3 +119,21 @@ run "wrapper_outputs_populated" {
     error_message = "post_patch_run_command_name output must be re-exported"
   }
 }
+
+# The core module takes three database modes; this wrapper refused the third.
+run "an_external_database_is_accepted" {
+  command = plan
+
+  variables {
+    db_mode                = "external"
+    db_delegated_subnet_id = null
+    private_dns_zone_id    = null
+    external_db_host       = "db.example.com"
+    external_db_password   = "not-a-real-password"
+  }
+
+  assert {
+    condition     = output.postgres_fqdn == "db.example.com"
+    error_message = "db_mode = external must reach the core module"
+  }
+}
