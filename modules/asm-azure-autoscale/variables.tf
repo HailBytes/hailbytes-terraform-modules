@@ -79,7 +79,7 @@ variable "vmss_max_count" {
 }
 
 variable "vmss_default_count" {
-  description = "Starting instance count when the VMSS is created. Must be between vmss_min_count and vmss_max_count."
+  description = "Starting instance count when the VMSS is created. Must be between vmss_min_count and vmss_max_count. Changing it later does not resize a running scale set, because autoscale owns the count: raise vmss_min_count to keep more instances running."
   type        = number
   default     = 3
 }

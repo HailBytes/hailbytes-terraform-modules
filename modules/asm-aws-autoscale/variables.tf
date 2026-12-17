@@ -65,7 +65,7 @@ variable "asg_max_size" {
 }
 
 variable "asg_desired_capacity" {
-  description = "Starting instance count when the ASG is created. Must be between asg_min_size and asg_max_size."
+  description = "Starting instance count when the ASG is created. Must be between asg_min_size and asg_max_size. Changing it later has no effect, because the scaling policies own the running count: raise asg_min_size to keep more instances running."
   type        = number
   default     = 2
 }
@@ -138,6 +138,12 @@ variable "db_deletion_protection" {
   description = "Enable RDS deletion protection. Default true; set false only in dev/test sandboxes where terraform destroy should succeed."
   type        = bool
   default     = true
+}
+
+variable "db_skip_final_snapshot" {
+  description = "Delete the RDS database WITHOUT taking a final snapshot. Default false, so a destroy or a replacement leaves a snapshot named <name_prefix>-final-<id>. Snapshots are billed per GB-month until you delete them. Set true only for throwaway environments, in its own apply before the destroy."
+  type        = bool
+  default     = false
 }
 
 variable "environment" {

@@ -73,3 +73,35 @@ run "minimal_inputs_apply" {
     error_message = "pre_patch_ssm_document_name output must be non-empty"
   }
 }
+
+# Replacing the instance (a new key_name, or the documented -replace upgrade)
+# makes its availability zone unknown until apply. The data volume reads its zone
+# from there and AWS cannot move a volume, so Terraform planned to replace the
+# volume with an empty one. The mock gives every new instance a new random zone,
+# which is what makes the difference visible: the volume has to keep its own.
+run "before_instance_replacement" {
+  command = apply
+
+  assert {
+    condition     = aws_ebs_volume.data.availability_zone == aws_instance.vm.availability_zone
+    error_message = "a new volume must be created in the instance's zone"
+  }
+}
+
+run "replacing_the_instance_keeps_the_data_volume" {
+  command = apply
+
+  plan_options {
+    replace = [aws_instance.vm]
+  }
+
+  assert {
+    condition     = aws_ebs_volume.data.availability_zone != aws_instance.vm.availability_zone
+    error_message = "the data volume followed the new instance's zone, which on AWS means it is destroyed and replaced by an empty one"
+  }
+
+  assert {
+    condition     = aws_ebs_volume.data.final_snapshot
+    error_message = "the data volume must be snapshotted before it is ever deleted"
+  }
+}

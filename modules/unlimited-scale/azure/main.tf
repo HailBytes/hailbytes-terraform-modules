@@ -566,6 +566,13 @@ resource "azurerm_linux_virtual_machine_scale_set" "main" {
 
   boot_diagnostics {}
 
+  # azurerm_monitor_autoscale_setting owns the running count after creation.
+  # Without this, every apply put it back to vmss_default_count and deleted
+  # scaled-out instances while they were serving traffic.
+  lifecycle {
+    ignore_changes = [instances]
+  }
+
   depends_on = [
     azurerm_marketplace_agreement.hailbytes,
     azurerm_postgresql_flexible_server.primary,
@@ -648,6 +655,12 @@ resource "azurerm_postgresql_flexible_server" "primary" {
   delegated_subnet_id = var.db_delegated_subnet_id
   private_dns_zone_id = var.private_dns_zone_id
 
+  # Must be false with a delegated subnet, and azurerm defaults it to true.
+  # Azure refuses the create otherwise
+  # (ConflictingPublicNetworkAccessAndVirtualNetworkConfiguration), late in the
+  # apply. Same setting and reason as ha-hot-hot/azure.
+  public_network_access_enabled = false
+
   backup_retention_days        = var.db_backup_retention_days
   geo_redundant_backup_enabled = var.postgres_geo_redundant_backup_enabled
 
@@ -687,6 +700,8 @@ resource "azurerm_postgresql_flexible_server" "replica" {
 
   delegated_subnet_id = var.db_delegated_subnet_id
   private_dns_zone_id = var.private_dns_zone_id
+
+  public_network_access_enabled = false # see the primary
 
   tags = local.common_tags
 

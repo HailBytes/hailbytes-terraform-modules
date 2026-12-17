@@ -102,3 +102,13 @@ run "marketplace_offer_slugs_are_pinned_per_product" {
     error_message = "The ASM offer slug must match the published Marketplace listing."
   }
 }
+
+run "an_unreachable_console_is_reported" {
+  command = plan
+
+  variables {
+    allowed_cidrs = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [check.admin_console_is_reachable]
+}

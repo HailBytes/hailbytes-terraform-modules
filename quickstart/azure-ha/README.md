@@ -23,7 +23,7 @@ Open [shell.azure.com](https://shell.azure.com) (bash) and run:
 curl -fsSL https://raw.githubusercontent.com/hailbytes/hailbytes-terraform-modules/main/quickstart/azure-ha/cloudshell.sh | bash
 ```
 
-The script detects your egress IP for admin-UI allow-listing, generates an SSH key if you don't have one, writes `terraform.tfvars`, and runs `terraform init && terraform apply`. You review and confirm the plan before anything is created. Override defaults with `HB_CUSTOMER` (one deployment per client), `HB_RESOURCE_GROUP`, `HB_LOCATION`, `HB_ALLOWED_CIDR`, `HB_SSH_KEY_FILE`.
+The script asks which address may open the admin console (open <https://api.ipify.org> in your browser; Cloud Shell cannot see your network), generates an SSH key if you don't have one, writes `terraform.tfvars`, and runs `terraform init && terraform apply`. You review and confirm the plan before anything is created. Override defaults with `HB_CUSTOMER` (one deployment per client), `HB_RESOURCE_GROUP`, `HB_LOCATION`, `HB_ALLOWED_CIDR`, `HB_SSH_KEY_FILE`. Interrupted or failed? Run it again: it keeps your `terraform.tfvars` and continues.
 
 ## Step 2 (option B): your own workstation
 
@@ -34,6 +34,7 @@ git clone https://github.com/hailbytes/hailbytes-terraform-modules
 cd hailbytes-terraform-modules/quickstart/azure-ha
 cp terraform.tfvars.example terraform.tfvars
 # edit terraform.tfvars: set allowed_cidrs and ssh_public_key
+../preflight-azure.sh ha   # registers providers and checks image, zones and quota
 terraform init && terraform apply
 ```
 

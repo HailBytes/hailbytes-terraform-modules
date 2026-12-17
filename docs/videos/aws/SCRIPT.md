@@ -290,7 +290,7 @@ Lines marked **Say** are the captions (and the narration, for a voiced cut).
 
 3. **Terminal**
 
-   **Say:** Lift deletion protection in its own apply. The modules tie the final snapshot to it, so this also turns the final snapshot off.
+   **Say:** Lift deletion protection in its own apply. The destroy still leaves a final snapshot, billed until you delete it.
 
    ```bash
    terraform apply -var deletion_protection=false

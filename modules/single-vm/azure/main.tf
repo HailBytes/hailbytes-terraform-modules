@@ -74,6 +74,16 @@ locals {
   backup_container_name       = "hailbytes-${var.product}-bundles"
 }
 
+# 0.0.0.0/0 is dropped from allowed_cidrs unless allow_internet_ingress is set.
+# Dropped silently, it left a running VM with no rule for the console, which
+# looks like a broken deployment. A check warns and never blocks.
+check "admin_console_is_reachable" {
+  assert {
+    condition     = length(local.ingress_cidrs) > 0
+    error_message = "No address can open the admin console: allowed_cidrs is empty, or holds only \"0.0.0.0/0\", which this module ignores unless allow_internet_ingress is true. Set allowed_cidrs to your own address, for example [\"203.0.113.10/32\"]."
+  }
+}
+
 # ----- Marketplace agreement -----
 #
 # Accepts the legal terms for the HailBytes Marketplace offer. Required before

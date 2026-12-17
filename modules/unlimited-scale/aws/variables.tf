@@ -36,7 +36,7 @@ variable "allowed_cidrs" {
   type        = list(string)
   validation {
     condition     = alltrue([for c in var.allowed_cidrs : can(cidrhost(c, 0))])
-    error_message = "All allowed_cidrs entries must be valid CIDR blocks (e.g. \"10.0.0.0/8\")."
+    error_message = "Every allowed_cidrs entry must be a CIDR block, with a slash and a prefix length. For one address add /32: \"203.0.113.10/32\", not \"203.0.113.10\". For a range: \"10.0.0.0/8\". Find your address with: curl -4 ifconfig.me"
   }
 }
 
@@ -129,7 +129,7 @@ variable "asg_max_size" {
 }
 
 variable "asg_desired_capacity" {
-  description = "Starting instance count when the ASG is created. Must be between asg_min_size and asg_max_size."
+  description = "Starting instance count when the ASG is created. Must be between asg_min_size and asg_max_size. Changing it later has no effect, because the scaling policies own the running count: raise asg_min_size to keep more instances running."
   type        = number
   default     = 2
   validation {
@@ -234,6 +234,12 @@ variable "db_deletion_protection" {
   description = "Enable RDS deletion protection. Default true; set false only in dev/test sandboxes where terraform destroy should succeed."
   type        = bool
   default     = true
+}
+
+variable "db_skip_final_snapshot" {
+  description = "Delete the RDS database WITHOUT taking a final snapshot. Default false, so a destroy or a replacement leaves a snapshot named <name_prefix>-final-<id>. Snapshots are billed per GB-month until you delete them. Set true only for throwaway environments, in its own apply before the destroy."
+  type        = bool
+  default     = false
 }
 
 # ----- Misc -----

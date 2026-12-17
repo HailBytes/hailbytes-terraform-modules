@@ -135,8 +135,8 @@ git clone --depth 1 https://github.com/HailBytes/hailbytes-terraform-modules ~/h
 **Check before moving on:** read the output, not just the exit code. Two
 things matter most:
 
-- **Elastic IPs.** HA and autoscale use two each (a NAT gateway per AZ). The
-  default limit is five per region, so a third client in the same region
+- **Elastic IPs.** HA uses two and autoscale three (a NAT gateway per AZ). The
+  default limit is five per region, so a third HA client in the same region
   fails with `AddressLimitExceeded` unless you request more first.
 - **The subscription.** A visible AMI does not prove you are subscribed;
   Marketplace AMIs are visible to everyone. Check the listing page says you
@@ -306,11 +306,12 @@ request only from their customer, so ask the client to raise it in week one.
 Run this from the client's working directory (Step 3), signed in to the same
 account (Step 1).
 
-**1. Take what you need first.** Destroy deletes the database, and once
-deletion protection is off, **it takes no final snapshot**. Lifting protection
-also turns off the final snapshot (the modules tie the two together), and RDS
-deletes its automated backups with the instance. The export is the only copy
-you will have.
+**1. Take what you need first.** Destroy deletes the database and its
+automated backups. It leaves one final snapshot, `<prefix>-final-<id>` (the data
+volume's, on single), which is billed until you delete it. With
+`enable_customer_managed_key`, the default on autoscale, destroy also schedules
+that key for deletion, and **the snapshot cannot be restored once the key is
+gone**. The export is the copy that does not depend on either.
 
 ```bash
 URL=$(terraform output -raw console_url)

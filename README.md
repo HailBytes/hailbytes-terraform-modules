@@ -103,12 +103,14 @@ Pick the module that matches your **product** × **cloud** × **tier**. Each mod
                             Monitor)
 ```
 
-| Tier | Approx. AWS infra cost (us-east-1, default sizing) |
+| Tier | Approx. AWS infra cost (us-east-1, 2 vCPU per instance) |
 |---|---|
-| `*-single` | **~$70/mo** — 1× `t3.large`, EBS gp3 |
-| `*-ha` | **~$420/mo** — 2× `t3.large` + ALB + `db.t3.medium` Multi-AZ RDS |
+| `*-single` | **~$84/mo** — 1× `m6i.large`, EBS gp3 |
+| `*-ha` | **~$515/mo** — 2× `m6i.large` + ALB + Multi-AZ RDS |
 | `*-autoscale` | **~$1,200+/mo** — ASG min 3, `db.r6g.large` Multi-AZ + read replica, ALB, CloudWatch |
 
+> **The AWS modules default to `m6i.2xlarge`, 8 vCPU per instance**, which is four times this compute and, at $0.24/vCPU-hour, about $1,400/month of software per instance. Set `instance_type` to choose. Worked figures: [COST_SHAPES.md](COST_SHAPES.md).
+>
 > Infra costs **exclude HailBytes marketplace software fees**, which are billed separately by AWS/Azure on top of the VM hours. See per-module READMEs for sizing and Azure equivalents.
 
 ---

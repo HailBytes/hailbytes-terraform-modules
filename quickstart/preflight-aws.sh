@@ -47,6 +47,11 @@
 
 set -uo pipefail
 
+# Findings that will stop an apply, repeated at the end: each is one line in
+# the middle of several screens of output. The exit code stays 0 for them.
+PROBLEMS=()
+problem() { PROBLEMS+=("$*"); }
+
 TIER="${1:-ha}"
 REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 INSTANCE_TYPE="${HB_INSTANCE_TYPE:-}"
@@ -148,6 +153,14 @@ echo "If that is not the account you intend to deploy into, stop now and"
 echo "reconfigure your AWS CLI profile or CloudShell session."
 echo
 
+# The region checked here and the one Terraform deploys to are set separately.
+if [ -f terraform.tfvars ]; then
+    tfvars_region="$(tr -d '\r' < terraform.tfvars | sed -n 's/^[[:space:]]*region[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | tail -1)"
+    if [ -n "$tfvars_region" ] && [ "$tfvars_region" != "$REGION" ]; then
+        problem "This checked $REGION, but terraform.tfvars deploys to ${tfvars_region}. To check that one: export AWS_REGION=${tfvars_region}, then run this again."
+    fi
+fi
+
 # ---------- 2. Service-linked roles ----------
 echo "--------------------------------------------------------------"
 echo " Service-linked roles"
@@ -218,6 +231,7 @@ echo "Checking both listings, since this script does not know which product"
 echo "you intend to deploy:"
 echo
 
+visible=0
 for product in sat asm; do
     code="${PRODUCT_CODE[$product]}"
     ami="$(aws ec2 describe-images --owners aws-marketplace --region "$REGION" \
@@ -226,12 +240,16 @@ for product in sat asm; do
              --output text 2>/dev/null || true)"
     if [ -n "$ami" ] && [ "$ami" != "None" ]; then
         printf '  %-4s %s\n' "$product" "published in ${REGION} (${ami})"
+        visible=$((visible+1))
     else
         printf '  %-4s %s\n' "$product" "no AMI visible in ${REGION} -- not available here, or the read was refused"
     fi
     printf '       subscribe: %s\n' "${LISTING[$product]}"
 done
 echo
+if [ "$visible" -eq 0 ]; then
+    problem "No HailBytes AMI is visible in ${REGION}. Check the region name, and that this identity has ec2:DescribeImages."
+fi
 echo "A visible AMI means the product is published in this region. It does NOT"
 echo "prove this account is subscribed: Marketplace AMIs are visible to every"
 echo "account, and a missing subscription only shows at launch, as OptInRequired"
@@ -283,6 +301,7 @@ if [ -n "$quota" ] && [ "$quota" != "None" ]; then
         echo "  this tier needs, before anything else in the account is counted."
         echo "  Request an increase in the Service Quotas console before the"
         echo "  deployment call -- approval is not instant."
+        problem "vCPU quota: the limit is ${quota_int}, this tier needs ${needed}. Request an increase in Service Quotas (EC2, L-1216C47A) in ${REGION}."
     else
         echo "  At or above the ${needed} vCPUs this tier needs. Note this is the"
         echo "  LIMIT, not the headroom: other running instances count against it"
@@ -308,14 +327,14 @@ echo
 # ---------- 4b. Elastic IPs and VPCs (per deployment) ----------
 #
 # Each quickstart builds its own VPC, and the HA and autoscale ones a NAT
-# gateway per Availability Zone -- two Elastic IPs. Both default limits are 5
+# gateway per Availability Zone -- two Elastic IPs, three for autoscale. Both default limits are 5
 # per region, so an MSSP putting several clients in one region runs out at the
 # third HA client, as AddressLimitExceeded partway through the apply. Unlike the
 # vCPU limit, usage is readable here, so this reports real headroom.
 echo "--------------------------------------------------------------"
 echo " Elastic IPs and VPCs in ${REGION}"
 echo "--------------------------------------------------------------"
-if [ "$TIER" = single ]; then need_eip=0; else need_eip=2; fi
+case "$TIER" in single) need_eip=0 ;; autoscale) need_eip=3 ;; *) need_eip=2 ;; esac
 need_vpc=1
 headroom() {  # headroom <label> <service-code> <quota-code> <used> <needed>
     local label="$1" service="$2" code="$3" used="$4" need="$5" limit
@@ -329,6 +348,7 @@ headroom() {  # headroom <label> <service-code> <quota-code> <used> <needed>
     if [ $(( limit - used )) -lt "$need" ]; then
         echo "    NOT ENOUGH. Request an increase in Service Quotas before deploying,"
         echo "    or deploy this client into another region."
+        problem "$(echo $label): ${used} used of ${limit}, this deployment needs ${need}. Request an increase in Service Quotas, or use another region."
     fi
 }
 eips_used="$(aws ec2 describe-addresses --region "$REGION" --query 'length(Addresses)' --output text 2>/dev/null || true)"
@@ -363,5 +383,10 @@ echo "surfaces late -- after some resources already exist."
 echo
 
 echo "=============================================================="
-echo " Preflight complete for the ${TIER} tier."
+if [ "${#PROBLEMS[@]}" -gt 0 ]; then
+    echo " NOT READY: ${#PROBLEMS[@]} problem(s) to fix before terraform apply."
+    for p in "${PROBLEMS[@]}"; do echo "   * ${p}"; done
+else
+    echo " Preflight complete for the ${TIER} tier. No problems found."
+fi
 echo "=============================================================="

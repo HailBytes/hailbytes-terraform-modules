@@ -18,7 +18,7 @@ variable "allowed_cidrs" {
   type        = list(string)
   validation {
     condition     = alltrue([for c in var.allowed_cidrs : can(cidrhost(c, 0))])
-    error_message = "All allowed_cidrs entries must be valid CIDR blocks (e.g. \"10.0.0.0/8\")."
+    error_message = "Every allowed_cidrs entry must be a CIDR block, with a slash and a prefix length. For one address add /32: \"203.0.113.10/32\", not \"203.0.113.10\". For a range: \"10.0.0.0/8\". Find your address with: curl -4 ifconfig.me"
   }
 }
 
@@ -104,7 +104,7 @@ variable "vmss_max_count" {
 }
 
 variable "vmss_default_count" {
-  description = "Starting instance count when the VMSS is created. Must be between vmss_min_count and vmss_max_count."
+  description = "Starting instance count when the VMSS is created. Must be between vmss_min_count and vmss_max_count. Changing it later does not resize a running scale set, because autoscale owns the count: raise vmss_min_count to keep more instances running."
   type        = number
   default     = 3
   validation {

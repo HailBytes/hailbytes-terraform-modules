@@ -312,3 +312,33 @@ run "sat_instances_register_in_both_target_groups" {
     error_message = "The ASG must register instances in the phishing target group specifically."
   }
 }
+
+run "the_final_snapshot_can_be_declined" {
+  command = plan
+
+  variables {
+    db_skip_final_snapshot = true
+  }
+
+  assert {
+    condition     = aws_db_instance.primary.skip_final_snapshot
+    error_message = "db_skip_final_snapshot must reach the database"
+  }
+}
+
+# The default. Every other run here supplies a bucket, so the one path customers
+# actually take went untested, and it could not plan: not with the mock and not
+# with the real provider.
+run "the_default_backup_bucket_plans" {
+  command = plan
+
+  variables {
+    create_backup_bucket = true
+    backup_bucket_name   = null
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket.backup) == 1 && length(aws_iam_role_policy.backup_put) == 1
+    error_message = "the default must create the bucket and let the instances write to it"
+  }
+}

@@ -161,6 +161,10 @@ module "network" {
 
   name_prefix = local.name_prefix
 
+  # This tier spans three Availability Zones; the network default is two. Each
+  # zone gets a NAT gateway, so this uses three Elastic IPs.
+  az_count = 3
+
   # The workload module creates the VPC flow log itself, under the same IAM
   # role and log-group names, so the network module must not create a second.
   enable_flow_logs = false

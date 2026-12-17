@@ -130,3 +130,41 @@ run "sat_payload_is_unchanged" {
     error_message = "the SAT payload must not change: admin_password_secret_arn is ASM-only"
   }
 }
+
+# Runs after the applies above, which created the group at the default count.
+# The autoscaler owns the running count once the group exists. A later apply that
+# writes the starting count back scales a busy fleet in. The mock cannot scale
+# out by itself, so this changes the starting count instead: the same write.
+run "a_later_apply_leaves_the_running_count_alone" {
+  command = apply
+
+  variables {
+    asg_desired_capacity = 4
+  }
+
+  assert {
+    condition     = aws_autoscaling_group.main.desired_capacity == 2
+    error_message = "a second apply reset the running instance count"
+  }
+}
+
+# Lifting deletion protection is the documented first step of a teardown. It used
+# to switch the final snapshot off as well, so following the instructions deleted
+# the only copy of the data.
+run "lifting_deletion_protection_keeps_the_final_snapshot" {
+  command = apply
+
+  variables {
+    db_deletion_protection = false
+  }
+
+  assert {
+    condition     = !aws_db_instance.primary.skip_final_snapshot
+    error_message = "a destroy must leave a final snapshot unless db_skip_final_snapshot is set"
+  }
+
+  assert {
+    condition     = can(regex("^[a-z][a-z0-9-]*-final-.+$", aws_db_instance.primary.final_snapshot_identifier))
+    error_message = "final_snapshot_identifier must be set and stable: without it RDS refuses the destroy"
+  }
+}

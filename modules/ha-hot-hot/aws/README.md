@@ -101,7 +101,8 @@ plus another 200 GB of gp3 (~$16/month). All-in lands at roughly
 
 > [!NOTE]
 > `var.db_deletion_protection` only governs the `db_mode = "rds"` path
-> (RDS `deletion_protection` + final snapshot on destroy). For
+> (RDS `deletion_protection`). A destroy takes a final snapshot whatever its
+> value, unless `db_skip_final_snapshot = true`. For
 > `db_mode = "ec2"`, the self-managed Postgres data volume
 > (`aws_ebs_volume.db_data`) always has `prevent_destroy = true` —
 > unconditionally, regardless of this variable — since a raw EBS volume

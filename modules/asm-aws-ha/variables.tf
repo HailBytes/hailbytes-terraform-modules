@@ -116,6 +116,12 @@ variable "db_deletion_protection" {
   default     = true
 }
 
+variable "db_skip_final_snapshot" {
+  description = "Delete the RDS database WITHOUT taking a final snapshot. Default false, so a destroy or a replacement leaves a snapshot named <name_prefix>-final-<id>. Snapshots are billed per GB-month until you delete them. Set true only for throwaway environments, in its own apply before the destroy."
+  type        = bool
+  default     = false
+}
+
 variable "enable_customer_managed_key" {
   type    = bool
   default = false

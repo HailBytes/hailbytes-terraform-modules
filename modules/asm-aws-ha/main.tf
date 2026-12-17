@@ -20,6 +20,7 @@ module "this" {
   db_engine_version           = var.db_engine_version
   db_backup_retention_days    = var.db_backup_retention_days
   db_deletion_protection      = var.db_deletion_protection
+  db_skip_final_snapshot      = var.db_skip_final_snapshot
   enable_customer_managed_key = var.enable_customer_managed_key
   enable_flow_logs            = var.enable_flow_logs
   flow_log_retention_days     = var.flow_log_retention_days

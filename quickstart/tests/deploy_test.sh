@@ -298,5 +298,111 @@ check_contains "the state group gets a delete lock" "$bs" "CanNotDelete"
 check_contains "the running identity is granted the data role" "$bs" "Storage Blob Data Contributor"
 check_contains "and propagation delay is retried, not failed" "$bs" "propagate"
 
+printf '\nThe generated configuration is complete, for every product, cloud and tier\n'
+# The wizard wrote a module block without its required network inputs, with
+# arguments the autoscale modules do not have, and with no provider or region.
+# Every path through it ended in a failed plan. These check the generated
+# arguments against the module they are for. A few small files stay in the
+# system temp directory afterwards.
+GEN="$(mktemp -d)"
+printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA t@t\n' > "${GEN}/key.pub"
+export HAILBYTES_MODULE_SOURCE="$REPO"
+REGION=eu-west-1 ALLOWED_CIDR="203.0.113.10/32" PHISH_OPEN=true RESOURCE_GROUP=rg-test RG_EXISTS=false
+ADMIN_USER=hbadmin SSH_KEY_FILE="${GEN}/key.pub" MIN_COUNT=2 MAX_COUNT=4 REPLICAS=1 APPGW=false
+MARKETPLACE_LATEST="" KEY_VAULT_NAME="" STATE_BACKEND=false
+EXT_DB_HOST=db.example.com EXT_DB_PORT=5432 EXT_DB_NAME=hailbytes EXT_DB_USER=hailbytes
+EXT_DB_PASS='p"a\s${s}%{x}'
+
+wizard_config() {  # wizard_config <product> <cloud> <tier> <db_mode> -> writes $WORKDIR/main.tf
+  PRODUCT="$1" CLOUD="$2" TIER="$3" DB_MODE="$4"
+  NODE_SIZE=m6i.large; [ "$CLOUD" = azure ] && NODE_SIZE=Standard_D2s_v3
+  WORKDIR="${GEN}/$1-$2-$3${4:+-$4}"
+  build_settings
+  write_config >/dev/null 2>&1
+}
+required_vars() {  # variables of a module that have no default
+  tr -d '\r' < "$1" | awk '/^variable "/{split($0,a,"\""); v=a[2]; d=0} /^  default[ ]*=/{d=1} /^}/{if(v!=""&&!d)print v; v=""}'
+}
+for product in sat asm; do for cloud in aws azure; do for shape in single: ha: ha:external autoscale:; do
+  tier="${shape%%:*}" db="${shape#*:}"
+  wizard_config "$product" "$cloud" "$tier" "$db"
+  label="${product}-${cloud}-${tier}${db:+ (${db} database)}"
+  vars="${REPO}/modules/$(module_path)/variables.tf"
+  given="$(printf '%s\n' "${SETTINGS[@]}" | grep -v '^#' | sed 's/ *=.*//' | sort)"
+  known="$(sed -n 's/^variable "\([^"]*\)".*/\1/p' "$vars" | sort)"
+  check "${label}: every argument exists in the module" "$(comm -23 <(echo "$given") <(echo "$known") | xargs)" ""
+  check "${label}: every required argument is set" "$(comm -13 <(echo "$given") <(required_vars "$vars" | sort) | xargs)" ""
+  check_contains "${label}: the chosen size is used" "$given" "$([ "$cloud" = azure ] && echo vm_size || echo instance_type)"
+  check_contains "${label}: the chosen region is used" "$(cat "${WORKDIR}/main.tf")" '"eu-west-1"'
+  check_contains "${label}: the console output exists in the module" \
+    "$(cat "${REPO}/modules/$(module_path)/outputs.tf")" "output \"$(endpoint_output)\""
+  if [ "$cloud-$tier" = aws-autoscale ]; then
+    check_contains "${label}: the network has the three zones the module requires" "$(cat "${WORKDIR}/main.tf")" "az_count"
+  fi
+  # Optional, because CI's job for this suite has no providers to install.
+  if [ -n "${HB_TEST_TERRAFORM:-}" ]; then
+    tf_rc=0
+    ( cd "$WORKDIR" && terraform init -backend=false -input=false && terraform validate -no-color ) > "${GEN}/tf.log" 2>&1 || tf_rc=$?
+    check "${label}: terraform validate accepts it" "$tf_rc" "0"
+    grep -A8 Error "${GEN}/tf.log"
+  fi
+done; done; done
+
+# The password reaches the module through a declared variable, escaped.
+wizard_config sat aws ha external
+check_contains "the external password is declared as a variable" "$(cat "${WORKDIR}/main.tf")" 'variable "external_db_password"'
+check_contains "a password with quotes and a template marker survives as written" \
+  "$(cat "${WORKDIR}/secrets.auto.tfvars")" 'external_db_password = "p\"a\\s$${s}%%{x}"'
+RG_EXISTS=true; wizard_config sat azure ha ""
+check "an existing resource group is read, not created" "$(grep -c '^resource "azurerm_resource_group"' "${WORKDIR}/main.tf")" "0"
+RG_EXISTS=false
+unset HAILBYTES_MODULE_SOURCE
+MODULE_REF=0123456789012345678901234567890123456789
+check_contains "the module source is pinned to a commit" "$(module_source sat-aws-ha)" "//modules/sat-aws-ha?ref=0123456789"
+
+printf '\nAdmin address handling\n'
+check "a bare address gets /32"       "$(normalize_cidr 203.0.113.10)" "203.0.113.10/32"
+check "a range is kept"               "$(normalize_cidr ' 203.0.113.0/24 ')" "203.0.113.0/24"
+for bad in "" 203.0.113 300.1.1.1 2001:db8::1 10.0.0.0/8/32 0.0.0.0/0 10.0.0.0/33; do
+  check "'${bad}' is refused" "$(normalize_cidr "$bad" || echo refused)" "refused"
+done
+PRODUCT=asm
+check "in a Cloud Shell its own address is not offered as yours" \
+  "$( (curl() { echo 198.51.100.1; }; ACC_CLOUD=x; pick_admin_cidr) </dev/null 2>&1 | grep -c '198.51.100.1')" "0"
+
+printf '\nA failed run explains itself, and a rerun carries on\n'
+# set -e used to end the script at the failed pipeline, before the explanation.
+out="$(
+  set -euo pipefail
+  WORKDIR="${GEN}/failing"; mkdir -p "$WORKDIR"; PRODUCT=sat TIER=ha
+  terraform() { case "$1" in apply) echo "Error: boom"; return 1 ;; *) return 0 ;; esac; }
+  explain_or_tell() { echo "EXPLAINED $1"; }
+  run_plan_and_apply <<<"APPLY" 2>&1
+)" || true
+check_contains "a failed apply is explained" "$out" "EXPLAINED apply.log"
+check_contains "and says that running again continues" "$out" "continues from where it stopped"
+out="$(
+  set -euo pipefail
+  WORKDIR="${GEN}/failing"; PRODUCT=sat TIER=ha
+  terraform() { [ "$1" != plan ]; }
+  explain_or_tell() { echo "EXPLAINED $1"; }
+  run_plan_and_apply </dev/null 2>&1
+)" || true
+check_contains "a failed plan is explained too" "$out" "EXPLAINED plan.log"
+
+mkdir -p "${GEN}/rerun"; echo 'source = "x//modules/asm-aws-ha"' > "${GEN}/rerun/main.tf"
+out="$(
+  set -euo pipefail
+  WORKDIR="${GEN}/rerun" HAILBYTES_CLOUD=aws
+  check_prereqs() { :; }
+  run_plan_and_apply() { echo "RESUMED ${PRODUCT}"; }
+  main <<<"y" 2>&1
+)" || true
+check_contains "a second run carries on with the first one's config" "$out" "RESUMED asm"
+check_contains "and does not rewrite it" "$(cat "${GEN}/rerun/main.tf")" 'x//modules/asm-aws-ha'
+check "no answer ends the wizard instead of looping" \
+  "$( (choose "Pick" "a|a" "b|b") </dev/null >/dev/null 2>&1; echo "$?")" "1"
+check_contains "the newest Active image is pinned, not element 0" "$src" "sort -V | tail -1"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

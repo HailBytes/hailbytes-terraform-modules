@@ -11,8 +11,11 @@
 #      product, and links the listing if you don't.
 #   3. Asks how you want to deploy — product, tier, region, database backend —
 #      warning explicitly before any answer that changes the bill materially.
-#   4. Writes a terraform.tfvars and a root module, shows you the plan, and
-#      applies only after you type the confirmation.
+#   4. Writes a root module (the network and the product), shows you the plan,
+#      and applies only after you type the confirmation.
+#
+# Interrupted, or the apply failed? Run it again. It finds the configuration it
+# wrote last time and carries on with it instead of asking everything again.
 #
 # It never applies anything without showing you a plan first, and it never
 # picks a billing-relevant option for you silently.
@@ -117,7 +120,8 @@ choose() {  # choose <prompt> <opt1> <opt2> ... -> echoes chosen option
   printf '\n%s%s%s\n' "$B" "$prompt" "$R" >&2
   for i in "${!opts[@]}"; do printf '  %s%d)%s %s\n' "$CYN" $((i+1)) "$R" "${opts[$i]%%|*}" >&2; done
   while true; do
-    read -r -p "$(printf 'Choice [1-%d]: ' "${#opts[@]}")" reply >&2 || true
+    # No input left means nobody is there to answer; asking again never ends.
+    read -r -p "$(printf 'Choice [1-%d]: ' "${#opts[@]}")" reply >&2 || die "No answer to read. Run this in an interactive shell: bash <(curl -fsSL URL), not curl URL | bash."
     if [[ "$reply" =~ ^[0-9]+$ ]] && (( reply >= 1 && reply <= ${#opts[@]} )); then
       printf '%s' "${opts[$((reply-1))]}"
       return
@@ -181,8 +185,13 @@ check_marketplace_subscription() {
   if [ "$cloud" = azure ]; then
     local offer="${AZURE_OFFER[$product]}" found=""
     note "Checking for a published image version of ${AZURE_PUBLISHER}/${offer} in ${region}…"
-    found="$(az vm image list --publisher "$AZURE_PUBLISHER" --offer "$offer" \
-               --location "$region" --all --query '[0].version' -o tsv 2>/dev/null || true)"
+    # Newest version that is not scheduled for deprecation. This used to take
+    # element 0 of an unsorted list, which is usually the OLDEST version, and
+    # then pin it into main.tf.
+    found="$(az vm image list --publisher "$AZURE_PUBLISHER" --offer "$offer" --sku standard-v2 \
+               --location "$region" --all \
+               --query "[?imageDeprecationStatus.imageState=='Active'].version" -o tsv 2>/dev/null \
+             | tr -d '\r' | sort -V | tail -1 || true)"
     if [ -n "$found" ] && [ "$found" != "None" ]; then
       ok "Image visible in ${region} (latest: ${found})"
       MARKETPLACE_LATEST="$found"
@@ -337,8 +346,8 @@ $(for ns2 in "${failed[@]}"; do printf '     az provider register --namespace %s
       return 0
     fi
     for svc in "${missing[@]}"; do
-      out="$(aws iam create-service-linked-role --aws-service-name "$svc" 2>&1)"
-      rc=$?
+      rc=0   # set -e would stop the wizard here, before it could say why
+      out="$(aws iam create-service-linked-role --aws-service-name "$svc" 2>&1)" || rc=$?
       if [ "$rc" -eq 0 ] || aws_slr_exists "$svc"; then
         ok "service-linked role ready for ${svc}"
       else
@@ -409,6 +418,16 @@ pick_region() {
 }
 
 pick_db_mode() {
+  # The autoscale modules have no db_mode: the managed database is the only one.
+  if [ "$TIER" = autoscale ]; then
+    DB_MODE=""
+    note "Autoscale always uses the managed, zone-redundant database. No decision needed."
+    cost_warning "The managed database is usually the largest single line in the bill." \
+      "Zone-redundant HA bills 2x compute and 2x storage, because the standby" \
+      "is a full server. Storage can grow but never shrink."
+    return
+  fi
+
   # Only HA and autoscale have a database decision; single-vm uses the
   # database inside the image.
   if [ "$TIER" = single ]; then
@@ -590,7 +609,10 @@ pick_node_size() {
 pick_scale_knobs() {
   [ "$TIER" = autoscale ] || return 0
   MIN_COUNT="$(ask "Minimum instances" "2")"
+  [[ "$MIN_COUNT" =~ ^[1-9][0-9]*$ ]] || die "The minimum must be a whole number of 1 or more, not '${MIN_COUNT}'."
   MAX_COUNT="$(ask "Maximum instances the autoscaler may reach" "$MIN_COUNT")"
+  [[ "$MAX_COUNT" =~ ^[1-9][0-9]*$ ]] && [ "$MAX_COUNT" -ge "$MIN_COUNT" ] \
+    || die "The maximum must be a whole number, at least the minimum (${MIN_COUNT}), not '${MAX_COUNT}'."
   if [ "$MAX_COUNT" -gt "$MIN_COUNT" ] 2>/dev/null; then
     # vCPUs per node at the module default, which now differs by cloud: AWS is
     # still the 8-vCore training floor (m6i.2xlarge), Azure defaults to
@@ -611,7 +633,7 @@ pick_scale_knobs() {
     confirm "Keep max at ${MAX_COUNT}?" || MAX_COUNT="$MIN_COUNT"
   fi
 
-  if [ "$DB_MODE" != external ]; then
+  if [ "${DB_MODE:-}" != external ]; then
     REPLICAS="$(ask "Database read replicas (0-5; the module default is 2)" "0")"
     if [ "${REPLICAS:-0}" -gt 0 ] 2>/dev/null; then
       cost_warning "${REPLICAS} read replica(s) requested." \
@@ -644,9 +666,10 @@ pick_frontend() {
       "valid certificate, point that at the deployment instead and answer no."
     confirm "Continue with Application Gateway?" || APPGW=false
     if [ "$APPGW" = true ]; then
-      note "You will need a PFX bundle and a dedicated /24 subnet for the gateway."
-      note "Set appgw_tls_pfx_base64, appgw_tls_pfx_password and appgw_subnet_id in"
-      note "the generated terraform.tfvars before applying."
+      note "The gateway needs a PFX bundle and its own /24 subnet, which this wizard"
+      note "cannot create for you. The first apply therefore comes up on the load"
+      note "balancer. The gateway settings are in main.tf, commented out: fill them"
+      note "in and run terraform apply again."
     fi
   else
     APPGW=false
@@ -708,7 +731,22 @@ pick_key_vault_name() {
 # means importing every resource by hand (docs/AZURE_STATE_RECOVERY.md).
 pick_state_backend() {
   STATE_BACKEND=false
-  [ "$CLOUD" = azure ] || return 0
+
+  if [ "$CLOUD" = aws ]; then
+    say ""
+    head2 "Terraform state"
+    warn "Terraform records what it built in a state file. Without it, a later run"
+    warn "cannot change or destroy this deployment -- it proposes to build a second one."
+    note "Kept locally, that file lives in ${WORKDIR}. AWS CloudShell deletes a home"
+    note "directory that has not been used for 120 days."
+    if confirm "Store Terraform state remotely in an encrypted S3 bucket? (recommended)"; then
+      STATE_BACKEND=true
+      ok "The state bucket will be created before the first apply."
+    else
+      warn "State will stay in ${WORKDIR}. Keep a copy of ${WORKDIR}/terraform.tfstate."
+    fi
+    return 0
+  fi
 
   say ""
   head2 "Terraform state"
@@ -736,7 +774,7 @@ pick_state_backend() {
 # not after the customer has built a three-year plan on it.
 warn_about_redis_retirement() {
   [ "$CLOUD" = azure ] || return 0
-  [ "$TIER" = ha ] || [ "$TIER" = autoscale ] || return 0
+  [ "$TIER" = autoscale ] || return 0   # HA has not created a cache by default since #98
 
   say ""
   head2 "One thing to know about the cache"
@@ -762,41 +800,344 @@ module_path() {
   esac
 }
 
+# A value as an HCL string. Quotes, backslashes and ${ are all legal in a
+# password and all break an unescaped one.
+hcl_string() {  # hcl_string <value>
+  local v="$1"
+  v="${v//\\/\\\\}"
+  v="${v//\"/\\\"}"
+  v="${v//\$\{/\$\$\{}"
+  v="${v//%\{/%%\{}"
+  printf '"%s"' "$v"
+}
+
+# Accepts what people type (a bare address) and refuses what cannot work.
+normalize_cidr() {  # normalize_cidr <input> -> echoes a CIDR, or returns 1
+  local v="${1//[[:space:]]/}" addr len o
+  [[ "$v" == */* ]] || v="${v}/32"
+  [[ "$v" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})/([0-9]{1,2})$ ]] || return 1
+  len="${BASH_REMATCH[5]}"
+  for o in "${BASH_REMATCH[@]:1:4}"; do (( 10#$o <= 255 )) || return 1; done
+  (( 10#$len >= 1 && 10#$len <= 32 )) || return 1   # /0 is the whole internet
+  printf '%s' "$v"
+}
+
+in_cloud_shell() {
+  [ -n "${AZUREPS_HOST_ENVIRONMENT:-}" ] || [ -n "${ACC_CLOUD:-}" ] || [[ "${AWS_EXECUTION_ENV:-}" == *CloudShell* ]]
+}
+
+pick_admin_cidr() {
+  local detected="" reply
+  head2 "Who may open the admin console"
+  if in_cloud_shell; then
+    # A Cloud Shell's own address belongs to the cloud provider. Offering it as
+    # "your IP" builds a console that nobody can open.
+    note "This is the address of YOUR network, which this shell cannot see."
+    note "Open https://api.ipify.org in your browser and copy what it shows."
+  else
+    # -4 is not optional. On a dual-stack connection curl returns the IPv6
+    # address, and these firewall rules are IPv4.
+    detected="$(curl -4 -fsS -m 5 https://api.ipify.org 2>/dev/null || true)"
+    detected="$(normalize_cidr "$detected" 2>/dev/null || true)"
+  fi
+  while true; do
+    reply="$(ask "Address or CIDR allowed to reach the admin UI" "$detected")"
+    [ -n "$reply" ] || die "An address is required: without one nobody can open the console."
+    if ALLOWED_CIDR="$(normalize_cidr "$reply")"; then break; fi
+    warn "'${reply}' is not an IPv4 address or CIDR. Examples: 203.0.113.10 or 203.0.113.0/24."
+  done
+  ok "The admin UI will accept connections from ${ALLOWED_CIDR}."
+
+  PHISH_OPEN=false
+  if [ "$PRODUCT" = sat ]; then
+    say ""
+    note "SAT also serves phishing landing pages. Unless people outside"
+    note "${ALLOWED_CIDR} can reach them, campaigns record no clicks."
+    if confirm "Open the landing pages (not the admin UI) to the internet?"; then PHISH_OPEN=true; fi
+  fi
+}
+
+pick_azure_access() {
+  [ "$CLOUD" = azure ] || return 0
+  RESOURCE_GROUP="$(ask "Resource group for this deployment" "rg-hailbytes-${PRODUCT}")"
+  [[ "$RESOURCE_GROUP" =~ ^[A-Za-z0-9._\(\)-]{1,90}$ ]] && [[ "$RESOURCE_GROUP" != *. ]] \
+    || die "'${RESOURCE_GROUP}' is not a valid resource group name: up to 90 letters, digits, . _ - ( ), not ending in a dot."
+  RG_EXISTS=false
+  if [ "$(az group exists --name "$RESOURCE_GROUP" 2>/dev/null | tr -d '\r' || true)" = true ]; then
+    RG_EXISTS=true
+    note "${RESOURCE_GROUP} exists already, so it is used as it is and never deleted by Terraform."
+  fi
+  ADMIN_USER="$(ask "Admin username" "hbadmin")"
+  case "${ADMIN_USER,,}" in
+    admin|administrator|root|user|guest|test|backup|console|sys)
+      die "Azure refuses '${ADMIN_USER}' as a VM admin name. Use something like hbadmin." ;;
+  esac
+  local default_key="$HOME/.ssh/id_rsa.pub"
+  [ -f "$HOME/.ssh/id_ed25519.pub" ] && default_key="$HOME/.ssh/id_ed25519.pub"
+  SSH_KEY_FILE="$(ask "Path to your SSH public key" "$default_key")"
+  SSH_KEY_FILE="${SSH_KEY_FILE/#\~/$HOME}"
+  [ -f "$SSH_KEY_FILE" ] || die "No SSH public key at ${SSH_KEY_FILE}. Generate one with: ssh-keygen -t ed25519"
+  ! grep -q 'PRIVATE KEY' "$SSH_KEY_FILE" || die "${SSH_KEY_FILE} is a PRIVATE key. Give the .pub file beside it."
+}
+
+# Where the generated config gets its modules. Pinned to a commit, because an
+# unpinned source changes under the deployment on a later init.
+module_source() {  # module_source <module dir>
+  if [ -n "${HAILBYTES_MODULE_SOURCE:-}" ]; then   # tests: a local checkout
+    printf '%s/modules/%s' "$HAILBYTES_MODULE_SOURCE" "$1"; return
+  fi
+  if [ -z "${MODULE_REF-}" ]; then
+    MODULE_REF="$(git ls-remote "https://${REPO_GIT}" HEAD 2>/dev/null | cut -f1 || true)"
+    [[ "$MODULE_REF" =~ ^[0-9a-f]{40}$ ]] || MODULE_REF=main
+  fi
+  printf '%s//modules/%s?ref=%s' "$REPO_GIT" "$1" "$MODULE_REF"
+}
+
+# The answers, as arguments of the product module. Every name here has to exist
+# in that module and every required one has to be here: deploy_test.sh checks
+# both, for all twelve modules.
+build_settings() {
+  SETTINGS=("environment = \"prod\"" "name_prefix = \"hailbytes-${PRODUCT}-prod\"")
+  SETTINGS+=("allowed_cidrs = [\"${ALLOWED_CIDR}\"]")
+  [ "${PHISH_OPEN:-false}" = true ] && SETTINGS+=("phish_allowed_cidrs = [\"0.0.0.0/0\"]")
+
+  if [ "$CLOUD" = azure ]; then
+    SETTINGS+=("resource_group_name = local.resource_group_name" "location = local.location")
+    SETTINGS+=("admin_username = $(hcl_string "$ADMIN_USER")")
+    SETTINGS+=("ssh_public_key = trimspace(file($(hcl_string "$SSH_KEY_FILE")))")
+    SETTINGS+=("vm_size = \"${NODE_SIZE}\"")
+    [ -n "${MARKETPLACE_LATEST:-}" ] && SETTINGS+=("marketplace_image_version = \"${MARKETPLACE_LATEST}\"")
+    if [ "$TIER" = single ]; then
+      SETTINGS+=("subnet_id = module.network.workload_subnet_id" "associate_public_ip = true")
+    else
+      SETTINGS+=("vm_subnet_id = module.network.workload_subnet_id")
+      [ "$TIER" = ha ] && SETTINGS+=("lb_subnet_id = module.network.lb_subnet_id")
+      SETTINGS+=("db_delegated_subnet_id = module.network.db_delegated_subnet_id")
+      SETTINGS+=("private_dns_zone_id = module.network.private_dns_zone_id")
+      if [ -n "${KEY_VAULT_NAME:-}" ]; then
+        SETTINGS+=("key_vault_name = \"${KEY_VAULT_NAME}\"")
+      else
+        # The derived name is the same for every customer, and vault names are global.
+        SETTINGS+=("key_vault_name_random_suffix = true")
+      fi
+    fi
+    if [ "${APPGW:-false}" = true ]; then
+      SETTINGS+=("# Application Gateway: fill these in, uncomment them and apply again."
+        "# enable_application_gateway = true"
+        "# appgw_subnet_id = \"/subscriptions/.../subnets/appgw\""
+        "# appgw_tls_pfx_base64 = filebase64(\"console.pfx\")"
+        "# appgw_tls_pfx_password = \"...\"")
+    fi
+  else
+    SETTINGS+=("vpc_id = module.network.vpc_id" "instance_type = \"${NODE_SIZE}\"")
+    if [ "$TIER" = single ]; then
+      SETTINGS+=("subnet_id = module.network.public_subnet_ids[0]" "associate_public_ip = true")
+    else
+      SETTINGS+=("public_subnet_ids = module.network.public_subnet_ids")
+      SETTINGS+=("private_subnet_ids = module.network.private_subnet_ids")
+      SETTINGS+=("# The client's ACM certificate ARN goes here when there is a hostname.")
+      SETTINGS+=("acm_certificate_arn = aws_acm_certificate.self_signed.arn")
+    fi
+  fi
+
+  [ -n "${DB_MODE:-}" ] && SETTINGS+=("db_mode = \"${DB_MODE}\"")
+  if [ "${DB_MODE:-}" = external ]; then
+    SETTINGS+=("external_db_host = $(hcl_string "$EXT_DB_HOST")")
+    SETTINGS+=("external_db_port = ${EXT_DB_PORT}")
+    SETTINGS+=("external_db_name = $(hcl_string "$EXT_DB_NAME")")
+    SETTINGS+=("external_db_username = $(hcl_string "$EXT_DB_USER")")
+    SETTINGS+=("# external_db_password comes from secrets.auto.tfvars")
+    SETTINGS+=("external_db_password = var.external_db_password")
+  fi
+  if [ "$TIER" = autoscale ]; then
+    if [ "$CLOUD" = azure ]; then
+      SETTINGS+=("vmss_min_count = ${MIN_COUNT}" "vmss_default_count = ${MIN_COUNT}" "vmss_max_count = ${MAX_COUNT}")
+      SETTINGS+=("db_replica_count = ${REPLICAS:-0}")
+    else
+      SETTINGS+=("asg_min_size = ${MIN_COUNT}" "asg_desired_capacity = ${MIN_COUNT}" "asg_max_size = ${MAX_COUNT}")
+      SETTINGS+=("db_read_replica_count = ${REPLICAS:-0}")
+    fi
+  fi
+}
+
+# Everything around the product module: provider, network and, on AWS behind a
+# load balancer, a first certificate. Same wiring as the quickstart/ roots.
+foundation_tf() {
+  if [ "$CLOUD" = azure ]; then
+    cat <<EOF
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = ">= 4.0, < 5.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  # Providers are registered by the wizard, so a resource-group-scoped identity
+  # can still plan.
+  resource_provider_registrations = "none"
+  features {
+    key_vault {
+      recover_soft_deleted_key_vaults = false
+    }
+  }
+}
+
+locals {
+  location = "${REGION}"
+EOF
+    if [ "${RG_EXISTS:-false}" = true ]; then
+      cat <<EOF
+  resource_group_name = data.azurerm_resource_group.main.name
+}
+
+# Already existed, so Terraform reads it and never deletes it.
+data "azurerm_resource_group" "main" {
+  name = "${RESOURCE_GROUP}"
+}
+EOF
+    else
+      cat <<EOF
+  resource_group_name = azurerm_resource_group.main.name
+}
+
+resource "azurerm_resource_group" "main" {
+  name     = "${RESOURCE_GROUP}"
+  location = "${REGION}"
+}
+EOF
+    fi
+    cat <<EOF
+
+module "network" {
+  source = "$(module_source network/azure)"
+
+  name_prefix         = "hailbytes-${PRODUCT}-prod"
+  resource_group_name = local.resource_group_name
+  location            = local.location
+
+  # The product module attaches its own NSG to the workload subnet.
+  associate_subnet_nsgs = false
+}
+EOF
+    return 0
+  fi
+
+  cat <<EOF
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 5.0, < 6.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "${REGION}"
+}
+
+module "network" {
+  source = "$(module_source network/aws)"
+
+  name_prefix = "hailbytes-${PRODUCT}-prod"
+
+  # The product module creates the flow log itself, under the same names.
+  enable_flow_logs = false
+EOF
+  if [ "$TIER" = autoscale ]; then
+    # The tier spans three Availability Zones; the network default is two.
+    printf '  az_count = 3\n'
+  fi
+  if [ "$TIER" = single ]; then
+    # One instance in a public subnet: nothing would use a NAT gateway.
+    printf '  enable_nat_gateway = false\n}\n'
+    return 0
+  fi
+  cat <<'EOF'
+}
+
+# A self-signed certificate, so the first deploy needs no domain and no DNS.
+# Browsers warn until a real one replaces it.
+resource "tls_private_key" "self_signed" {
+  algorithm = "RSA"
+  rsa_bits  = 2048
+}
+
+resource "tls_self_signed_cert" "self_signed" {
+  private_key_pem = tls_private_key.self_signed.private_key_pem
+
+  subject {
+    common_name  = "hailbytes.invalid"
+    organization = "HailBytes quickstart (self-signed)"
+  }
+
+  validity_period_hours = 8760
+  early_renewal_hours   = 720
+  allowed_uses          = ["key_encipherment", "digital_signature", "server_auth"]
+}
+
+resource "aws_acm_certificate" "self_signed" {
+  private_key      = tls_private_key.self_signed.private_key_pem
+  certificate_body = tls_self_signed_cert.self_signed.cert_pem
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+EOF
+}
+
+endpoint_output() {
+  case "${CLOUD}-${TIER}" in
+    azure-single) printf 'public_ip_address' ;;
+    azure-*)      printf 'load_balancer_public_ip' ;;
+    aws-single)   printf 'public_ip' ;;
+    *)            printf 'alb_dns_name' ;;
+  esac
+}
+
 write_config() {
   mkdir -p "$WORKDIR"
-  local mod; mod="$(module_path)"
-  local pinned="${MARKETPLACE_LATEST:-}"
+  local mod port=""; mod="$(module_path)"
+  # SAT serves its admin UI on 3333, and the single-VM tier has no load balancer
+  # to translate 443 to it.
+  [ "$PRODUCT" = sat ] && [ "$TIER" = single ] && port=":3333"
 
   say ""
   head2 "Writing configuration to ${WORKDIR}"
-
-  # Pin the image version when we managed to discover one. An unpinned
-  # "latest" makes a patch invisible to terraform plan.
-  local image_pin=""
-  if [ "$CLOUD" = azure ] && [ -n "$pinned" ]; then
-    image_pin="marketplace_image_version = \"${pinned}\""
-  fi
 
   cat > "${WORKDIR}/main.tf" <<EOF
 # Generated by quickstart/deploy.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ).
 # Review this before applying — it is yours to edit and keep in version control.
 
-terraform {
-  required_version = ">= 1.5.0"
-}
+$(foundation_tf)
 
 module "hailbytes" {
-  source = "${REPO_GIT}//modules/${mod}"
+  source = "$(module_source "$mod")"
 
 $(printf '  %s\n' "${SETTINGS[@]}")
-${image_pin:+  $image_pin}
 }
 
-output "endpoint" {
+output "console_url" {
   description = "Browse here once apply completes."
-  value       = try(module.hailbytes.load_balancer_public_ip, try(module.hailbytes.alb_dns_name, try(module.hailbytes.public_ip, "see module outputs")))
+  value       = "https://\${module.hailbytes.$(endpoint_output)}${port}/"
 }
 EOF
+  if [ "${DB_MODE:-}" = external ]; then
+    cat >> "${WORKDIR}/main.tf" <<'EOF'
+
+variable "external_db_password" {
+  type      = string
+  sensitive = true
+}
+EOF
+  fi
+  terraform fmt "${WORKDIR}/main.tf" >/dev/null 2>&1 || true
 
   # Unconditional: main.tf and backend.tf are meant to be committed, and the
   # things beside them are not. This used to be written only in the external-db
@@ -806,7 +1147,7 @@ EOF
   if [ "${DB_MODE:-}" = external ]; then
     cat > "${WORKDIR}/secrets.auto.tfvars" <<EOF
 # Contains a database password. Do NOT commit this file.
-external_db_password = "${EXT_DB_PASS}"
+external_db_password = $(hcl_string "$EXT_DB_PASS")
 EOF
     chmod 600 "${WORKDIR}/secrets.auto.tfvars"
     warn "Database password written to ${WORKDIR}/secrets.auto.tfvars (mode 600, gitignored)."
@@ -818,16 +1159,17 @@ EOF
     say ""
     head2 "Creating the Terraform state backend"
     local bootstrap
-    if bootstrap="$(resolve_helper bootstrap-state-azure.sh)" && "$bootstrap" \
-        --out "$WORKDIR" \
-        --resource-group "${STATE_RG:-tfstate-rg}" \
-        --location "$REGION" \
+    local -a where=(--region "$REGION")
+    [ "$CLOUD" = azure ] && where=(--resource-group "${STATE_RG:-tfstate-rg}" --location "$REGION")
+    local helper="bootstrap-state-${CLOUD}.sh"   # bootstrap-state-azure.sh or bootstrap-state-aws.sh
+    if bootstrap="$(resolve_helper "$helper")" && bash "$bootstrap" \
+        --out "$WORKDIR" "${where[@]}" \
         --key "hailbytes-${PRODUCT}-${TIER}.tfstate"; then
       ok "Remote state configured."
     else
       warn "State backend bootstrap failed. The deployment can still proceed with"
       warn "local state, but back ${WORKDIR}/terraform.tfstate up before this"
-      warn "session ends. Re-run quickstart/bootstrap-state-azure.sh to retry."
+      warn "session ends. Re-run quickstart/${helper} to retry."
       confirm "Continue with local state?" || exit 1
     fi
   fi
@@ -841,10 +1183,21 @@ EOF
 run_plan_and_apply() {
   cd "$WORKDIR"
   head2 "terraform init"
-  terraform init -input=false -upgrade
+  # No -upgrade: carrying on with an existing deployment must not also move it
+  # to newer providers.
+  terraform init -input=false
 
   head2 "terraform plan"
-  terraform plan -input=false -out=hailbytes.tfplan
+  # In both pipelines, || keeps set -e from ending the script at the failure,
+  # before explain_or_tell can say what to do about it.
+  local plan_rc=0
+  terraform plan -input=false -out=hailbytes.tfplan 2>&1 | tee plan.log || plan_rc="${PIPESTATUS[0]}"
+  if [ "$plan_rc" -ne 0 ]; then
+    say ""
+    explain_or_tell plan.log
+    note "Nothing was created or changed. Your configuration is in ${WORKDIR}."
+    exit 1
+  fi
 
   say ""
   cost_warning "This is the last step before resources are created." \
@@ -863,8 +1216,8 @@ run_plan_and_apply() {
   fi
   # tee, so a failure has a log to explain. PIPESTATUS[0] rather than $?:
   # with a pipe $? is tee's status, and tee essentially always succeeds.
-  terraform apply -input=false hailbytes.tfplan 2>&1 | tee apply.log
-  local apply_rc="${PIPESTATUS[0]}"
+  local apply_rc=0
+  terraform apply -input=false hailbytes.tfplan 2>&1 | tee apply.log || apply_rc="${PIPESTATUS[0]}"
   if [ "$apply_rc" -ne 0 ]; then
     say ""
     # Most people who hit a wall here never contact us -- they stop. So a
@@ -874,22 +1227,16 @@ run_plan_and_apply() {
     # that is really a per-subscription, per-region capacity grant.
     explain_or_tell apply.log
     note "Your configuration and log are in ${WORKDIR}."
+    note "What was already built is recorded there and keeps billing. Fix the"
+    note "cause and run this wizard again: it continues from where it stopped."
+    note "To remove it instead: cd ${WORKDIR} && terraform destroy"
     exit 1
   fi
 
   head2 "Done"
   terraform output || true
   say ""
-  # The URL is worth spelling out. SAT serves its admin UI on 3333, so on the
-  # single-VM tier -- where there is no load balancer to translate 443 to it --
-  # an operator who visits the bare IP gets a connection refused and reasonably
-  # concludes the deployment failed.
-  local admin_url_port=""
-  if [ "$PRODUCT" = sat ] && [ "$TIER" = single ]; then
-    admin_url_port=":3333"
-  fi
-  say ""
-  note "Admin UI:  https://<endpoint from above>${admin_url_port}"
+  note "Admin UI: the console_url above."
   note "  The certificate is self-signed unless you fronted this with a gateway,"
   note "  so expect a browser warning on the first visit."
   say ""
@@ -903,6 +1250,13 @@ run_plan_and_apply() {
   fi
   note "  • Read docs/AZURE_PATCHING_AND_MIGRATION.md (or docs/PATCHING_AND_MIGRATION.md"
   note "    on AWS) before your first image update."
+}
+
+resume_deployment() {
+  # The closing advice differs by product, and main.tf is what knows it.
+  PRODUCT=sat; TIER=""
+  grep -q 'modules/asm-' "${WORKDIR}/main.tf" && PRODUCT=asm
+  run_plan_and_apply
 }
 
 # ---------------------------------------------------------------------------
@@ -928,6 +1282,21 @@ main() {
   head2 "Prerequisites"
   check_prereqs "$CLOUD"
 
+  # An earlier run left a configuration here. Writing a new one over it would
+  # change or replace what that run built, so carry on with it.
+  if [ -f "${WORKDIR}/main.tf" ]; then
+    say ""
+    warn "There is already a deployment configuration in ${WORKDIR}."
+    if confirm "Carry on with that one?"; then
+      resume_deployment
+      return 0
+    fi
+    die "Left it alone. For a separate deployment, use another directory:
+     HAILBYTES_WORKDIR=\$HOME/hailbytes-second bash deploy.sh
+   Two deployments of one product in one account also need different names:
+   change name_prefix in the new main.tf before you apply it."
+  fi
+
   pick_product
   pick_tier
   check_cloud_prerequisites "$CLOUD" "$TIER"
@@ -942,57 +1311,10 @@ main() {
   warn_about_egress
   warn_about_redis_retirement
 
-  # Assemble the module settings. Kept as an array so main.tf stays readable.
-  SETTINGS=()
-  if [ "$CLOUD" = azure ]; then
-    SETTINGS+=("location = \"${REGION}\"")
-    SETTINGS+=("resource_group_name = \"$(ask "Resource group name (must already exist)" "rg-hailbytes-${PRODUCT}")\"")
-    SETTINGS+=("admin_username = \"$(ask "Admin username" "hbadmin")\"")
-    local keyfile; keyfile="$(ask "Path to your SSH public key" "$HOME/.ssh/id_rsa.pub")"
-    [ -f "$keyfile" ] || die "No SSH public key at ${keyfile}. Generate one with: ssh-keygen -t ed25519"
-    SETTINGS+=("ssh_public_key = file(\"${keyfile}\")")
-    # -4 is not optional. On a dual-stack connection curl returns the IPv6
-    # address, and these firewall rules are IPv4 -- so an IPv6 address with a
-    # /32 suffix is both invalid and allows nobody. The operator who "allowed
-    # their IP" then cannot reach the console, which reads as a broken
-    # deployment and is not one.
-    SETTINGS+=("allowed_cidrs = [\"$(ask "CIDR allowed to reach the admin UI" "$(curl -4 -fsS -m 5 ifconfig.me 2>/dev/null || echo 10.0.0.0/8)/32")\"]")
-    note "You must also supply the network inputs (vm_subnet_id, lb_subnet_id,"
-    note "db_delegated_subnet_id, private_dns_zone_id). quickstart/azure-ha shows a"
-    note "root config that creates them with modules/network/azure."
-    [ "${APPGW:-false}" = true ] && SETTINGS+=("enable_application_gateway = true")
-    [ -n "${KEY_VAULT_NAME:-}" ] && SETTINGS+=("key_vault_name = \"${KEY_VAULT_NAME}\"")
-    if [ -n "${NODE_SIZE:-}" ]; then
-      if [ "$CLOUD" = azure ]; then SETTINGS+=("vm_size = \"${NODE_SIZE}\"")
-      else SETTINGS+=("instance_type = \"${NODE_SIZE}\""); fi
-    fi
-  else
-    SETTINGS+=("# vpc_id, public_subnet_ids, private_subnet_ids and acm_certificate_arn")
-    SETTINGS+=("# are required — see modules/network/aws to create the network.")
-    # -4 is not optional. On a dual-stack connection curl returns the IPv6
-    # address, and these firewall rules are IPv4 -- so an IPv6 address with a
-    # /32 suffix is both invalid and allows nobody. The operator who "allowed
-    # their IP" then cannot reach the console, which reads as a broken
-    # deployment and is not one.
-    SETTINGS+=("allowed_cidrs = [\"$(ask "CIDR allowed to reach the admin UI" "$(curl -4 -fsS -m 5 ifconfig.me 2>/dev/null || echo 10.0.0.0/8)/32")\"]")
-  fi
-  [ -n "${DB_MODE:-}" ] && SETTINGS+=("db_mode = \"${DB_MODE}\"")
-  if [ "${DB_MODE:-}" = external ]; then
-    SETTINGS+=("external_db_host = \"${EXT_DB_HOST}\"")
-    SETTINGS+=("external_db_port = ${EXT_DB_PORT}")
-    SETTINGS+=("external_db_name = \"${EXT_DB_NAME}\"")
-    SETTINGS+=("external_db_username = \"${EXT_DB_USER}\"")
-    SETTINGS+=("# external_db_password comes from secrets.auto.tfvars")
-  fi
-  if [ "$TIER" = autoscale ]; then
-    if [ "$CLOUD" = azure ]; then
-      SETTINGS+=("vmss_min_count = ${MIN_COUNT}" "vmss_default_count = ${MIN_COUNT}" "vmss_max_count = ${MAX_COUNT}")
-    else
-      SETTINGS+=("asg_min_size = ${MIN_COUNT}" "asg_desired_capacity = ${MIN_COUNT}" "asg_max_size = ${MAX_COUNT}")
-    fi
-    [ -n "${REPLICAS:-}" ] && SETTINGS+=("db_replica_count = ${REPLICAS}")
-  fi
+  pick_admin_cidr
+  pick_azure_access
 
+  build_settings
   write_config
 
   say ""
