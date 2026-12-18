@@ -73,7 +73,7 @@ variable "allowed_cidrs" {
   type = list(string)
   validation {
     condition     = alltrue([for c in var.allowed_cidrs : can(cidrhost(c, 0))])
-    error_message = "All allowed_cidrs entries must be valid CIDR blocks (e.g. \"10.0.0.0/8\")."
+    error_message = "Every allowed_cidrs entry must be a CIDR block, with a slash and a prefix length. For one address add /32: \"203.0.113.10/32\", not \"203.0.113.10\". For a range: \"10.0.0.0/8\". Find your address with: curl -4 ifconfig.me"
   }
 }
 

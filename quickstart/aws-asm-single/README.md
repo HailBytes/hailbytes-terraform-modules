@@ -38,7 +38,10 @@ Log in as `admin` with the password it prints, then change it.
 
 ## Tearing down
 
-Destroy needs three things first, all in
+The data volume is snapshotted as it is deleted, and the daily snapshots stay. Both are
+billed per GB-month until you delete them under EC2 > Snapshots.
+
+Destroy needs two things first, all in
 [Runbook Step 10](../../docs/AWS_MSSP_RUNBOOK.md#step-10-tear-it-down-with-terraform):
 empty the object-locked backup bucket, and read the
 destroy plan. Then:

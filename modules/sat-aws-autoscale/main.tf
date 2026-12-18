@@ -23,6 +23,7 @@ module "this" {
   db_backup_retention_days        = var.db_backup_retention_days
   db_read_replica_count           = var.db_read_replica_count
   db_deletion_protection          = var.db_deletion_protection
+  db_skip_final_snapshot          = var.db_skip_final_snapshot
   environment                     = var.environment
   name_prefix                     = var.name_prefix
   enable_customer_managed_key     = var.enable_customer_managed_key

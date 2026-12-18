@@ -1,0 +1,6 @@
+# Shell scripts, and Terraform files holding shell heredocs, run on Linux. A
+# Windows checkout with CRLF breaks both: the shebang and every line of the
+# first-boot script end in a carriage return.
+*.sh        text eol=lf
+*.tf        text eol=lf
+*.tfvars.example text eol=lf

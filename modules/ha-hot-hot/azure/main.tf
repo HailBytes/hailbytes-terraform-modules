@@ -1476,7 +1476,8 @@ resource "azurerm_postgresql_flexible_server" "main" {
   # 1. "You can configure customer managed key encryption only during creation
   #    of a new server, not as an update to an existing" server — and it cannot
   #    be reverted either. So flipping enable_customer_managed_key on an
-  #    existing deployment REPLACES the database. See the precondition below.
+  #    existing deployment would REPLACE the database. The ignore_changes and
+  #    the postcondition below turn that into a refusal at plan time.
   # 2. The key URI is deliberately versionless (versionless_id, not id). With a
   #    versioned URI the server pins to that version and goes Inaccessible when
   #    it expires; versionless enables automatic key version updates, which is
@@ -1500,7 +1501,15 @@ resource "azurerm_postgresql_flexible_server" "main" {
   tags = local.common_tags
 
   lifecycle {
-    ignore_changes = [administrator_password, zone, high_availability[0].standby_availability_zone]
+    ignore_changes = [administrator_password, zone, high_availability[0].standby_availability_zone, customer_managed_key, identity]
+
+    # Azure fixes the encryption mode when the server is created, so applying a
+    # change to it means deleting the database. ignore_changes stops Terraform
+    # proposing that; this says why the setting did not take effect.
+    postcondition {
+      condition     = length(self.customer_managed_key) == (var.enable_customer_managed_key ? 1 : 0)
+      error_message = "enable_customer_managed_key cannot change on an existing database: Azure only sets it when the server is created, so this change would delete the database and everything in it. Put enable_customer_managed_key back to its previous value. To move to or from a customer-managed key, build a second deployment with the new setting and restore a pg_dump into it."
+    }
 
     # Geo-redundant backup with CMK needs a SECOND key, in a second Key Vault,
     # in the geo-paired region, reached by a SECOND user-assigned identity that

@@ -44,6 +44,10 @@ Log in as `admin` with the password it prints, then change it.
 
 ## Tearing down
 
+Destroy leaves a final database snapshot named `<prefix>-final-<id>` under RDS > Snapshots,
+billed per GB-month until you delete it. It is your way back if you destroyed the
+wrong thing.
+
 Destroy needs three things first, all in
 [Runbook Step 10](../../docs/AWS_MSSP_RUNBOOK.md#step-10-tear-it-down-with-terraform):
 turn off `deletion_protection` in its own apply, empty the object-locked backup bucket, and read the

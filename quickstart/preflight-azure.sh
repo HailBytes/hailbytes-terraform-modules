@@ -43,6 +43,11 @@
 
 set -uo pipefail
 
+# Findings that will stop an apply, repeated at the end: each is one line in
+# the middle of several screens of output. The exit code stays 0 for them.
+PROBLEMS=()
+problem() { PROBLEMS+=("$*"); }
+
 TIER="${1:-ha}"
 ACCEPT_TERMS=0
 PRODUCT="${HB_PRODUCT:-sat}"
@@ -194,11 +199,9 @@ esac
 # password and session keys) and Cache (Azure Cache for Redis) on top of the
 # single-VM set.
 #
-# Microsoft.Cache is NOT optional by default: enable_managed_redis defaults to
-# TRUE and redis_endpoint_override defaults to null, so provision_managed_redis
-# is true and azurerm_redis_cache is created on a default HA apply. Set
-# enable_managed_redis = false (Redis is a performance optimisation, not an HA
-# requirement) if you want to skip it -- but the default needs the namespace.
+# Microsoft.Cache is used by the autoscale tier by default, and by HA only with
+# enable_managed_redis = true. Registering it is free and creates nothing, so HA
+# registers it too rather than failing the day someone turns the cache on.
 #
 # Application Gateway lives under Microsoft.Network, so enabling it adds no
 # namespace here.
@@ -246,6 +249,14 @@ echo
 echo "If that is not the subscription you intend to deploy into, stop now and run:"
 echo "  az account set --subscription '<name-or-id>'"
 echo
+
+# The region checked here and the one Terraform deploys to are set separately.
+if [ -f terraform.tfvars ]; then
+    tfvars_region="$(tr -d '\r' < terraform.tfvars | sed -n 's/^[[:space:]]*location[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | tail -1)"
+    if [ -n "$tfvars_region" ] && [ "$tfvars_region" != "$LOCATION" ]; then
+        problem "This checked $LOCATION, but terraform.tfvars deploys to ${tfvars_region}. To check that one: pass --location ${tfvars_region}, then run this again."
+    fi
+fi
 
 # ---------- 2. Resource providers ----------
 echo "--------------------------------------------------------------"
@@ -331,6 +342,7 @@ elif [ "$ACCEPT_TERMS" = "1" ]; then
         echo "  accepted"
     else
         echo "  FAILED to accept terms. A subscription Owner may need to do this." >&2
+        problem "The Marketplace terms are not accepted, and this identity could not accept them. Ask a subscription Owner to run this script with --accept-terms."
     fi
 else
     echo "  terms NOT accepted."
@@ -369,6 +381,7 @@ if [ -z "$active" ] && [ -z "$deprecating" ]; then
     echo
     echo "  Subscribe: https://marketplace.microsoft.com/en-us/product/virtual-machines/${PUBLISHER}.${OFFER}"
     echo "  A deployment into this region fails at the VM until this reads Active."
+    problem "No ${PRODUCT_NAME} image in ${LOCATION}. Subscribe to the listing, or use a region that has it."
 elif [ -z "$active" ]; then
     echo "  Images are visible but NONE is Active -- every published version"
     echo "  carries a deprecation date. Check Partner Center before deploying."
@@ -415,6 +428,7 @@ if [ -n "$needed_zones" ]; then
             if ! printf '%s' "$zones" | grep -qw "$z"; then
                 echo "  WARNING: zone ${z} is not available for ${VM_SKU} here."
                 echo "  The ${TIER} tier pins zones ${needed_zones} and will fail to apply."
+                problem "Zone ${z} is not available for ${VM_SKU} in ${LOCATION}. Use another --vm-size or region."
             fi
         done
     fi
@@ -492,11 +506,12 @@ if [ -z "$current" ] || [ -z "$limit" ]; then
         echo "  with only ${quota_count} families, which is too few to be a"
         echo "  complete answer. Treat this as a failed read, not a missing"
         echo "  family, and re-run before believing it."
-    elif ! printf '%s\n' "$quota_names" | grep -qxF "$quota_family"; then
+    elif ! printf '%s\n' "$quota_names" | grep -qxF "$quota_key"; then
         echo "  ${quota_family} is not offered in ${LOCATION}."
         echo "  ${quota_count} other families are. This is a real answer, not a"
         echo "  failed read: ${VM_SKU} cannot be deployed here at all, whatever"
         echo "  quota is granted. Pick a size from a family this region has."
+        problem "${VM_SKU} cannot be deployed in ${LOCATION}. Use a size from another family."
     else
         echo "  ${quota_family} is listed in ${LOCATION}, but its numbers did not"
         echo "  parse. Treat this as unknown, not as sufficient."
@@ -511,6 +526,7 @@ else
         echo "  NOT ENOUGH. This deployment needs ${needed} and can get ${available}."
         echo "  Request an increase in the portal (Subscription > Usage + quotas)"
         echo "  before the deployment call -- approval is not instant."
+        problem "vCPU quota for ${VM_SKU} in ${LOCATION}: ${available} available, this tier needs ${needed}. Request an increase, or use a size from another family."
     else
         echo "  Sufficient for the default sizing."
     fi
@@ -542,5 +558,10 @@ echo "providers, and it surfaces late -- after VMs already exist."
 echo
 
 echo "=============================================================="
-echo " Preflight complete for the ${TIER} tier in ${LOCATION}."
+if [ "${#PROBLEMS[@]}" -gt 0 ]; then
+    echo " NOT READY: ${#PROBLEMS[@]} problem(s) to fix before terraform apply."
+    for p in "${PROBLEMS[@]}"; do echo "   * ${p}"; done
+else
+    echo " Preflight complete for the ${TIER} tier in ${LOCATION}. No problems found."
+fi
 echo "=============================================================="

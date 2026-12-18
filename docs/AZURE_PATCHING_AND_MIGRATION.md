@@ -194,7 +194,9 @@ curl -sk "https://$(terraform output -raw load_balancer_public_ip)/health"
 
 # 3. Replace VM #1 only. -replace is required, not -target: the image
 #    reference is under ignore_changes, so -target would plan no change.
-terraform apply -replace='module.hailbytes_sat.azurerm_linux_virtual_machine.vm[0]'
+# An address that matches nothing is ignored without an error. Yours:
+#   terraform state list | grep azurerm_linux_virtual_machine
+terraform apply -replace='module.hailbytes_sat.module.this.azurerm_linux_virtual_machine.vm[0]'
 
 # 4. VM #1 boots on the new image, runs bootstrap, takes the migration
 #    advisory lock (Step 4), migrates, and starts serving. Wait for the LB
@@ -356,7 +358,9 @@ still running the previous image and still serving:
 #    marketplace_image_version = "<previous version>"
 
 # 2. Re-replace only the VM you just patched.
-terraform apply -replace='module.hailbytes_sat.azurerm_linux_virtual_machine.vm[0]'
+# An address that matches nothing is ignored without an error. Yours:
+#   terraform state list | grep azurerm_linux_virtual_machine
+terraform apply -replace='module.hailbytes_sat.module.this.azurerm_linux_virtual_machine.vm[0]'
 
 # 3. Re-run Step 5 against the rolled-back VM.
 ```

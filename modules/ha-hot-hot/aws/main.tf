@@ -493,6 +493,13 @@ resource "aws_db_parameter_group" "main" {
   }
 }
 
+# Names the final RDS snapshot. Random and stored in state, so the name is stable
+# between plans and different after a rebuild; timestamp() is neither.
+resource "random_id" "db_final_snapshot" {
+  count       = local.use_rds ? 1 : 0
+  byte_length = 4
+}
+
 resource "aws_db_instance" "main" {
   count          = local.use_rds ? 1 : 0
   identifier     = "${local.name_prefix}-db"
@@ -520,8 +527,8 @@ resource "aws_db_instance" "main" {
   maintenance_window      = "sun:04:00-sun:05:00"
 
   deletion_protection       = var.db_deletion_protection
-  skip_final_snapshot       = !var.db_deletion_protection
-  final_snapshot_identifier = var.db_deletion_protection ? "${local.name_prefix}-final-${formatdate("YYYYMMDD-hhmmss", timestamp())}" : null
+  skip_final_snapshot       = var.db_skip_final_snapshot
+  final_snapshot_identifier = "${local.name_prefix}-final-${random_id.db_final_snapshot[0].hex}"
   copy_tags_to_snapshot     = var.rds_copy_tags_to_snapshot
 
   iam_database_authentication_enabled   = var.rds_iam_authentication_enabled
@@ -536,7 +543,7 @@ resource "aws_db_instance" "main" {
   tags = local.common_tags
 
   lifecycle {
-    ignore_changes = [final_snapshot_identifier, password]
+    ignore_changes = [password]
   }
 }
 
@@ -1351,7 +1358,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "backup" {
 }
 
 resource "aws_iam_role_policy" "backup_put" {
-  count = local.effective_backup_bucket == null ? 0 : 1
+  # Decided from the inputs, not from effective_backup_bucket: that is the new
+  # bucket's id, which is unknown until it exists, and an unknown count fails the
+  # first plan of every deployment that uses the default create_backup_bucket.
+  count = var.create_backup_bucket ? 1 : (var.backup_bucket_name == null ? 0 : 1)
   name  = "${local.name_prefix}-backup-put"
   role  = aws_iam_role.vm.id
 

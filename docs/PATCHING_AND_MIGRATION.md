@@ -59,11 +59,35 @@ configuration:
       window.
    3. Takes a database snapshot (RDS create-db-snapshot or Azure
       Flexible Server on-demand backup, depending on `var.db_mode`).
-4. **Customer re-runs `terraform apply`.** The module's marketplace AMI
-   lookup (`data.aws_ami.hailbytes` filtered on product code) resolves to
-   the newer AMI; `terraform plan` shows a launch-template / VMSS image
-   change. The autoscale tier's `instance_refresh` (AWS) or
-   `rolling_upgrade_policy` (Azure VMSS) kicks off rolling replacement.
+4. **Customer replaces the instances, by name.** On AWS a plain
+   `terraform apply` **does not patch anything**: the image is in
+   `ignore_changes`, so that an unrelated apply never replaces a running
+   server, and the plan says "No changes" on the old AMI. Name what to replace:
+
+   ```bash
+   # Single
+   terraform apply -replace='module.hailbytes_sat.module.this.aws_instance.vm'
+
+   # HA: one instance per apply. Wait for it to pass the target group's health
+   # check before you replace the second, or both are down at once.
+   terraform apply -replace='module.hailbytes_sat.module.this.aws_instance.vm[0]'
+   terraform apply -replace='module.hailbytes_sat.module.this.aws_instance.vm[1]'
+
+   # Autoscale: a new launch template starts the rolling instance refresh.
+   terraform apply -replace='module.hailbytes_sat.module.this.aws_launch_template.main'
+   ```
+
+   The address has to match yours exactly. Terraform ignores one that matches
+   nothing, without an error. Find it with
+   `terraform state list | grep -E 'aws_instance|aws_launch_template'`, and check that
+   the plan lists the instance under "must be replaced" or "will be replaced"
+   before you type `yes`. On the single tier the plan must **not** list
+   `aws_ebs_volume.data`: that volume is your data.
+
+   On Azure single and HA, follow
+   [AZURE_PATCHING_AND_MIGRATION.md](AZURE_PATCHING_AND_MIGRATION.md). On Azure
+   autoscale the new version reaches the scale set with a plain apply and
+   `rolling_upgrade_policy` rolls it.
 5. **CloudWatch / Azure Monitor watches the patch.** If the new AMI
    trips the 5xx-rate or unhealthy-host alarm during the refresh window,
    AWS aborts the refresh and rolls back to the previous launch template.

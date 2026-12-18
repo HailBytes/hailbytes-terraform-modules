@@ -99,3 +99,24 @@ run "asm_gets_a_cluster_key" {
     error_message = "the ASM payload must carry asm_cluster_key_secret_arn"
   }
 }
+
+# Lifting deletion protection is the documented first step of a teardown. It used
+# to switch the final snapshot off as well, so following the instructions deleted
+# the only copy of the data.
+run "lifting_deletion_protection_keeps_the_final_snapshot" {
+  command = apply
+
+  variables {
+    db_deletion_protection = false
+  }
+
+  assert {
+    condition     = !aws_db_instance.main[0].skip_final_snapshot
+    error_message = "a destroy must leave a final snapshot unless db_skip_final_snapshot is set"
+  }
+
+  assert {
+    condition     = can(regex("^[a-z][a-z0-9-]*-final-.+$", aws_db_instance.main[0].final_snapshot_identifier))
+    error_message = "final_snapshot_identifier must be set and stable: without it RDS refuses the destroy"
+  }
+}

@@ -455,6 +455,12 @@ resource "aws_db_parameter_group" "main" {
   }
 }
 
+# Names the final RDS snapshot. Random and stored in state, so the name is stable
+# between plans and different after a rebuild; timestamp() is neither.
+resource "random_id" "db_final_snapshot" {
+  byte_length = 4
+}
+
 resource "aws_db_instance" "primary" {
   identifier     = "${local.name_prefix}-db"
   engine         = "postgres"
@@ -482,7 +488,8 @@ resource "aws_db_instance" "primary" {
   maintenance_window      = "sun:04:00-sun:05:00"
 
   deletion_protection                   = var.db_deletion_protection
-  skip_final_snapshot                   = !var.db_deletion_protection
+  skip_final_snapshot                   = var.db_skip_final_snapshot
+  final_snapshot_identifier             = "${local.name_prefix}-final-${random_id.db_final_snapshot.hex}"
   copy_tags_to_snapshot                 = var.rds_copy_tags_to_snapshot
   iam_database_authentication_enabled   = var.rds_iam_authentication_enabled
   performance_insights_enabled          = var.rds_performance_insights_enabled
@@ -496,7 +503,7 @@ resource "aws_db_instance" "primary" {
   tags = local.common_tags
 
   lifecycle {
-    ignore_changes = [password, final_snapshot_identifier]
+    ignore_changes = [password]
   }
 }
 
@@ -862,8 +869,12 @@ resource "aws_autoscaling_group" "main" {
     }
   }
 
+  # The scaling policies own the running count after creation. Without this, every
+  # apply put it back to asg_desired_capacity and terminated scaled-out
+  # instances while they were serving traffic.
   lifecycle {
     create_before_destroy = true
+    ignore_changes        = [desired_capacity]
   }
 }
 
@@ -1255,7 +1266,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "backup" {
 }
 
 resource "aws_iam_role_policy" "backup_put" {
-  count = local.effective_backup_bucket == null ? 0 : 1
+  # Decided from the inputs, not from effective_backup_bucket: that is the new
+  # bucket's id, which is unknown until it exists, and an unknown count fails the
+  # first plan of every deployment that uses the default create_backup_bucket.
+  count = var.create_backup_bucket ? 1 : (var.backup_bucket_name == null ? 0 : 1)
   name  = "${local.name_prefix}-backup-put"
   role  = aws_iam_role.vm.id
 

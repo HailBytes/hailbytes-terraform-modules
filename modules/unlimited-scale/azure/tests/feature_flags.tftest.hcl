@@ -304,3 +304,19 @@ run "an_explicit_key_vault_name_wins_over_the_suffix" {
     error_message = "key_vault_name is the documented escape hatch out of a soft-delete deadlock; the suffix must not rewrite it."
   }
 }
+
+# With a delegated subnet Azure refuses a server whose public access is on, and
+# azurerm defaults it to on. terraform plan cannot see the conflict.
+run "the_vnet_injected_database_has_public_access_off" {
+  command = plan
+
+  assert {
+    condition     = azurerm_postgresql_flexible_server.primary.public_network_access_enabled == false
+    error_message = "the primary must set public_network_access_enabled = false"
+  }
+
+  assert {
+    condition     = alltrue([for r in azurerm_postgresql_flexible_server.replica : r.public_network_access_enabled == false])
+    error_message = "every replica must set public_network_access_enabled = false"
+  }
+}

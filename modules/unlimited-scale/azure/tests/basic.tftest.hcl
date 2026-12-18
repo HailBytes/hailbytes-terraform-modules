@@ -165,3 +165,20 @@ run "sat_payload_is_unchanged" {
     error_message = "the SAT payload must not change: db_user is ASM-only"
   }
 }
+
+# Runs after the applies above, which created the group at the default count.
+# The autoscaler owns the running count once the group exists. A later apply that
+# writes the starting count back scales a busy fleet in. The mock cannot scale
+# out by itself, so this changes the starting count instead: the same write.
+run "a_later_apply_leaves_the_running_count_alone" {
+  command = apply
+
+  variables {
+    vmss_default_count = 4
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine_scale_set.main.instances == 3
+    error_message = "a second apply reset the running instance count"
+  }
+}

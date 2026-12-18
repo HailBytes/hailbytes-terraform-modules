@@ -175,3 +175,19 @@ run "asm_gets_a_cluster_key" {
     error_message = "the ASM payload must carry asm_cluster_key_secret_name"
   }
 }
+
+# Azure fixes a Flexible Server's encryption mode at creation, so this toggle used
+# to plan the deletion of the database. It has to stop, in both directions.
+run "database_without_a_customer_managed_key" {
+  command = apply
+}
+
+run "turning_the_key_on_later_is_refused" {
+  command = plan
+
+  variables {
+    enable_customer_managed_key = true
+  }
+
+  expect_failures = [azurerm_postgresql_flexible_server.main]
+}

@@ -81,3 +81,40 @@ run "imdsv2_is_required" {
     error_message = "A hop limit above 1 lets containers on the instance reach IMDS."
   }
 }
+
+run "an_address_without_a_prefix_is_refused" {
+  command = plan
+
+  variables {
+    allowed_cidrs = ["203.0.113.10"]
+  }
+
+  expect_failures = [var.allowed_cidrs]
+}
+
+# The default. Every other run here supplies a bucket, so the one path customers
+# actually take went untested, and it could not plan: not with the mock and not
+# with the real provider.
+run "the_default_backup_bucket_plans" {
+  command = plan
+
+  variables {
+    create_backup_bucket = true
+    backup_bucket_name   = null
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket.backup) == 1 && length(aws_iam_role_policy.backup_put) == 1
+    error_message = "the default must create the bucket and let the instances write to it"
+  }
+}
+
+run "an_unreachable_console_is_reported" {
+  command = plan
+
+  variables {
+    allowed_cidrs = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [check.admin_console_is_reachable]
+}

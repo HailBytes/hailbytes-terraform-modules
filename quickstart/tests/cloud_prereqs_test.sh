@@ -292,9 +292,49 @@ check "aws: says a visible AMI does not prove the subscription" \
 out="$( export MOCK_SCENARIO=happy; bash "${REPO}/quickstart/preflight-aws.sh" autoscale --max-count 6 --instance-type m6i.xlarge 2>&1 )"
 check "aws autoscale: vCPU need is max-count x the type's vCPUs" \
   "$(grep -c 'so it needs 24 vCPUs' <<<"$out")" "1"
+check "aws autoscale: needs three Elastic IPs, one per zone" \
+  "$(grep -c 'Elastic IPs: 1 used of 5 -- this deployment needs 3.' <<<"$out")" "1"
 out="$( export MOCK_SCENARIO=happy; bash "${REPO}/quickstart/preflight-aws.sh" single 2>&1 )"
 check "aws single: needs no Elastic IPs (no NAT gateway in the quickstart)" \
   "$(grep -c 'Elastic IPs: 1 used of 5 -- this deployment needs 0.' <<<"$out")" "1"
+
+# The findings are spread over several screens, so the last lines have to carry
+# them. They used to say "Preflight complete" over a NOT ENOUGH.
+summary() { sed -n '/NOT READY\|Preflight complete/,$p'; }
+out="$( export MOCK_SCENARIO=eips_full; bash "${REPO}/quickstart/preflight-aws.sh" ha 2>&1 | summary )"
+check "aws: the closing lines repeat a shortage" "$(grep -c '\* Elastic IPs: 4 used of 5' <<<"$out")" "1"
+check "aws: and never call that complete" "$(grep -c 'Preflight complete' <<<"$out")" "0"
+out="$( export MOCK_SCENARIO=no_quota; bash "${REPO}/quickstart/preflight-azure.sh" ha 2>&1 | summary )"
+check "azure: the closing lines repeat a shortage" "$(grep -c '\* vCPU quota for Standard_D2s_v3 in .*: 2 available' <<<"$out")" "1"
+out="$( export MOCK_SCENARIO=happy; bash "${REPO}/quickstart/preflight-azure.sh" ha 2>&1 | summary )"
+check "azure: a clean run says so" "$(grep -c 'No problems found' <<<"$out")" "1"
+
+# AWS_REGION / --location and terraform.tfvars are set separately.
+TFV="$(mktemp -d)"; printf 'region = "sa-east-1"\r\nlocation = "brazilsouth"\r\n' > "${TFV}/terraform.tfvars"
+out="$( cd "$TFV" && export MOCK_SCENARIO=happy AWS_REGION=us-east-1; bash "${REPO}/quickstart/preflight-aws.sh" single 2>&1 | summary )"
+check "aws: a different region in terraform.tfvars is flagged" "$(grep -c 'terraform.tfvars deploys to sa-east-1' <<<"$out")" "1"
+out="$( cd "$TFV" && export MOCK_SCENARIO=happy; bash "${REPO}/quickstart/preflight-azure.sh" single --location northeurope 2>&1 | summary )"
+check "azure: a different location in terraform.tfvars is flagged" "$(grep -c 'terraform.tfvars deploys to brazilsouth' <<<"$out")" "1"
+
+printf '\ncloudshell.sh, piped into bash as its header says\n'
+# Under `curl | bash` stdin is the script, so terraform's approval prompt read
+# the script's next line and cancelled every apply. No terminal exists here, so
+# these check the source for the redirect and the behaviour for the address.
+for q in azure-ha azure-single; do
+  cs="$(cat "${REPO}/quickstart/${q}/cloudshell.sh")"
+  check "${q}: the approval is read from the terminal" "$(grep -c 'terraform apply < /dev/tty' <<<"$cs")" "1"
+  check "${q}: the shell's own address is never used" "$(grep -c 'curl .*ipify' <<<"$cs" || true)" "0"
+  RUN="$(mktemp -d)"; touch "${RUN}/main.tf"; echo 'ssh-ed25519 AAAA t' > "${RUN}/key.pub"
+  ( cd "$RUN" && export HB_SSH_KEY_FILE="${RUN}/key.pub" HB_ALLOWED_CIDR=203.0.113.10
+    terraform() { return 0; }; export -f terraform
+    bash < "${REPO}/quickstart/${q}/cloudshell.sh" ) >/dev/null 2>&1 || true
+  check "${q}: a bare address gets /32" "$(grep -c '"203.0.113.10/32"' "${RUN}/terraform.tfvars")" "1"
+  echo '# my edit' >> "${RUN}/terraform.tfvars"
+  ( cd "$RUN" && export HB_SSH_KEY_FILE="${RUN}/key.pub" HB_ALLOWED_CIDR=198.51.100.9
+    terraform() { return 0; }; export -f terraform
+    bash < "${REPO}/quickstart/${q}/cloudshell.sh" ) >/dev/null 2>&1 || true
+  check "${q}: a second run keeps terraform.tfvars" "$(grep -c '# my edit' "${RUN}/terraform.tfvars")" "1"
+done
 
 printf '\npreflight-azure.sh, run as a real subprocess against the mock\n'
 run "rejects an unknown tier"            2 happy   bash "${REPO}/quickstart/preflight-azure.sh" bogus

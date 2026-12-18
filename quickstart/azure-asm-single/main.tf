@@ -158,9 +158,14 @@ module "hailbytes_asm" {
   resource_group_name = azurerm_resource_group.main.name
   location            = azurerm_resource_group.main.location
   subnet_id           = module.network.workload_subnet_id
-  allowed_cidrs       = var.allowed_cidrs
-  admin_username      = var.admin_username
-  ssh_public_key      = var.ssh_public_key
+
+  # The module default is no public IP. This root has nothing else in front of
+  # the VM, so without one there is no console_url and no way in.
+  associate_public_ip = true
+
+  allowed_cidrs  = var.allowed_cidrs
+  admin_username = var.admin_username
+  ssh_public_key = var.ssh_public_key
 
   accept_marketplace_terms = local.accept_terms
 }

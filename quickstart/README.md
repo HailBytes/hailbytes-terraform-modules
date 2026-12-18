@@ -28,6 +28,11 @@ through:
 the generated configuration stays in `~/hailbytes-deploy` and you can run
 Terraform there yourself.
 
+**Interrupted, or the apply failed? Run the same command again.** It finds the
+configuration it wrote, offers to carry on with it, and Terraform creates only
+what is missing. What was already built keeps billing until you finish or
+`terraform destroy` it.
+
 ### It warns you before anything expensive
 
 Every question that materially changes the bill prints a `COST IMPACT` block
@@ -72,7 +77,7 @@ on what the customer already runs:
 | Option | What you get | What you own |
 |---|---|---|
 | **Managed** (`flexible_server` / `rds`) — default | Zone-redundant, automated backups, point-in-time restore, automatic failover | Nothing; the cloud runs it |
-| **Self-managed VM** (`vm` / `ec2`) | A dedicated instance running PostgreSQL 16 | Backups, patching, availability. Carries the per-vCPU meter. |
+| **Self-managed VM** (`vm` / `ec2`) | A dedicated instance running PostgreSQL 16. HA tier only | Backups, patching, availability. Does not carry the per-vCPU meter |
 | **External** | Nothing — we connect to your server | Everything about the database. TLS is enforced; the pre-patch routine will not snapshot a server we don't own. |
 
 ## Manual
@@ -88,9 +93,9 @@ edit and apply:
 | SAT on AWS | [`aws-sat-single`](aws-sat-single) | [`aws-sat-ha`](aws-sat-ha) | [`aws-sat-autoscale`](aws-sat-autoscale) |
 | ASM on AWS | [`aws-asm-single`](aws-asm-single) | [`aws-asm-ha`](aws-asm-ha) | [`aws-asm-autoscale`](aws-asm-autoscale) |
 
-Use these rather than the wizard: on both clouds the wizard's output still needs
-the network inputs (and on AWS the certificate) filled in by hand. Per-tier
-module documentation lives under [`../modules/`](../modules).
+The wizard writes the same wiring, network and first certificate included. Choose
+these instead when you want every setting in front of you, or one deployment per
+client. Per-tier module documentation lives under [`../modules/`](../modules).
 
 ## One deployment per client (MSSPs)
 

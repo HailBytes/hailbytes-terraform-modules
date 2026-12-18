@@ -285,8 +285,8 @@ variable "db_mode" {
   type        = string
   default     = "flexible_server"
   validation {
-    condition     = contains(["flexible_server", "vm"], var.db_mode)
-    error_message = "db_mode must be one of: flexible_server, vm."
+    condition     = contains(["flexible_server", "vm", "external"], var.db_mode)
+    error_message = "db_mode must be one of: flexible_server, vm, external."
   }
 }
 

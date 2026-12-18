@@ -69,6 +69,16 @@ locals {
   backup_object_prefix    = "hailbytes-${var.product}-"
 }
 
+# 0.0.0.0/0 is dropped from allowed_cidrs unless allow_internet_ingress is set.
+# Dropped silently, it left a running VM with no rule for the console, which
+# looks like a broken deployment. A check warns and never blocks.
+check "admin_console_is_reachable" {
+  assert {
+    condition     = length(local.ingress_cidrs) > 0
+    error_message = "No address can open the admin console: allowed_cidrs is empty, or holds only \"0.0.0.0/0\", which this module ignores unless allow_internet_ingress is true. Set allowed_cidrs to your own address, for example [\"203.0.113.10/32\"]."
+  }
+}
+
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
@@ -239,6 +249,19 @@ resource "aws_ebs_volume" "data" {
   encrypted         = true
   kms_key_id        = var.enable_customer_managed_key ? aws_kms_key.ebs[0].arn : null
   tags              = merge(local.common_tags, { Name = "${local.name_prefix}-data" })
+
+  # Take a snapshot before this volume is ever deleted: a destroy, or a change
+  # AWS can only make by replacing it (enable_customer_managed_key).
+  final_snapshot = true
+
+  # The zone is read from the instance, so replacing the INSTANCE (a new
+  # key_name, or the documented -replace upgrade) makes it unknown, and an
+  # unknown zone makes Terraform replace this volume too, with an empty one.
+  # Ignoring it keeps the volume and re-attaches it. A subnet in a different
+  # zone then stops at the attachment with an AWS error instead of losing data.
+  lifecycle {
+    ignore_changes = [availability_zone]
+  }
 }
 
 resource "aws_volume_attachment" "data" {
@@ -407,7 +430,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "backup" {
 }
 
 resource "aws_iam_role_policy" "backup_put" {
-  count = local.effective_backup_bucket == null ? 0 : 1
+  # Decided from the inputs, not from effective_backup_bucket: that is the new
+  # bucket's id, which is unknown until it exists, and an unknown count fails the
+  # first plan of every deployment that uses the default create_backup_bucket.
+  count = var.create_backup_bucket ? 1 : (var.backup_bucket_name == null ? 0 : 1)
   name  = "${local.name_prefix}-backup-put"
   role  = aws_iam_role.vm.id
 

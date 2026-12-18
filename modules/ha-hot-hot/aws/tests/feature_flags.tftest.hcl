@@ -452,3 +452,33 @@ run "admin_attachments_follow_an_explicit_admin_port_override" {
     error_message = "An explicit admin_port must reach the attachments too, not just the target group."
   }
 }
+
+run "the_final_snapshot_can_be_declined" {
+  command = plan
+
+  variables {
+    db_skip_final_snapshot = true
+  }
+
+  assert {
+    condition     = aws_db_instance.main[0].skip_final_snapshot
+    error_message = "db_skip_final_snapshot must reach the database"
+  }
+}
+
+# The default. Every other run here supplies a bucket, so the one path customers
+# actually take went untested, and it could not plan: not with the mock and not
+# with the real provider.
+run "the_default_backup_bucket_plans" {
+  command = plan
+
+  variables {
+    create_backup_bucket = true
+    backup_bucket_name   = null
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket.backup) == 1 && length(aws_iam_role_policy.backup_put) == 1
+    error_message = "the default must create the bucket and let the instances write to it"
+  }
+}
