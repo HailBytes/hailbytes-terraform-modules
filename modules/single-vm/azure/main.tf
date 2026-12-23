@@ -217,6 +217,16 @@ resource "azurerm_disk_encryption_set" "vm" {
   }
 }
 
+# The disk encryption set's identity must be able to unwrap the key, or every
+# disk built on the set fails. Mirrors ha-hot-hot/azure.des_kv_crypto_user.
+resource "azurerm_role_assignment" "des_kv_crypto_user" {
+  count = var.enable_customer_managed_key ? 1 : 0
+
+  scope                = var.key_vault_id
+  role_definition_name = "Key Vault Crypto Service Encryption User"
+  principal_id         = azurerm_disk_encryption_set.vm[0].identity[0].principal_id
+}
+
 # ----- VM -----
 
 resource "azurerm_linux_virtual_machine" "vm" {
@@ -272,7 +282,7 @@ resource "azurerm_linux_virtual_machine" "vm" {
     ignore_changes = [source_image_reference]
   }
 
-  depends_on = [azurerm_marketplace_agreement.hailbytes]
+  depends_on = [azurerm_marketplace_agreement.hailbytes, azurerm_role_assignment.des_kv_crypto_user]
 }
 
 resource "azurerm_managed_disk" "data" {
@@ -284,6 +294,8 @@ resource "azurerm_managed_disk" "data" {
   disk_size_gb           = var.data_disk_size_gb
   disk_encryption_set_id = var.enable_customer_managed_key ? azurerm_disk_encryption_set.vm[0].id : null
   tags                   = local.common_tags
+
+  depends_on = [azurerm_role_assignment.des_kv_crypto_user]
 }
 
 resource "azurerm_virtual_machine_data_disk_attachment" "data" {

@@ -59,8 +59,8 @@ So the values are recoverable. This is what makes a no-rotation recovery
 possible at all.
 
 **2. The database carries a delete lock.** `azurerm_management_lock.db` is
-`CanNotDelete` whenever `db_mode = "flexible_server"` and
-`enable_db_delete_lock` is on (the default). Azure refuses a delete against it
+`CanNotDelete` only when `db_mode = "flexible_server"` and
+`enable_db_delete_lock` is on. That defaults to off, so a default deployment has no lock. Azure refuses a delete against it
 regardless of what Terraform asks for.
 
 **3. The VMs ignore image and bootstrap drift.** The app VMs carry
@@ -203,7 +203,8 @@ scope failure it avoids.
 ### A4. Apply, then tear down the old group
 
 Remove the database lock before deleting the old resource group, or the delete
-fails partway and leaves debris:
+fails partway and leaves debris. Run this only if you enabled `enable_db_delete_lock`;
+with the default there is no lock and the command fails with not-found:
 
 ```bash
 az lock delete --name <name-prefix>-pg-no-delete \

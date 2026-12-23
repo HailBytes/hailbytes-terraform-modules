@@ -137,7 +137,38 @@ resource "aws_kms_key" "main" {
   description             = "KMS key for ${local.name_prefix} (EBS, RDS, Secrets)"
   deletion_window_in_days = 30
   enable_key_rotation     = true
-  tags                    = local.common_tags
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "EnableRootAccountAdministration"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        # CloudWatch Logs is a service principal: IAM policy alone cannot grant it.
+        Sid       = "AllowCloudWatchLogsFlowLogGroup"
+        Effect    = "Allow"
+        Principal = { Service = "logs.${data.aws_region.current.name}.amazonaws.com" }
+        Action    = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+        Resource  = "*"
+        Condition = { ArnLike = { "kms:EncryptionContext:aws:logs:arn" = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/vpc-flow-logs/${local.name_prefix}*" } }
+      },
+      {
+        # CloudWatch alarms publish to the SSE-KMS alerts topic (SNS docs: "Enable
+        # compatibility between event sources from AWS services and encrypted topics").
+        Sid       = "AllowCloudWatchAlarmsToPublishToAlerts"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = ["kms:GenerateDataKey*", "kms:Decrypt"]
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id } }
+      },
+    ]
+  })
+  tags = local.common_tags
 }
 
 # ----- Security groups -----
@@ -147,6 +178,18 @@ resource "aws_security_group" "alb" {
   description = "ALB ingress"
   vpc_id      = var.vpc_id
   tags        = local.common_tags
+}
+
+# 0.0.0.0/0 in allowed_cidrs opens the admin listener to the whole internet.
+# This tier has no allow_internet_ingress gate (single-vm does), so the entry
+# is applied as given. Filtering it here would strip the only ingress of an
+# existing wide-open deployment on its next apply, so this check warns and
+# never blocks. See SECURITY-DEFAULTS.md and issue #68.
+check "admin_console_not_internet_open" {
+  assert {
+    condition     = !contains(var.allowed_cidrs, "0.0.0.0/0")
+    error_message = "allowed_cidrs contains \"0.0.0.0/0\", so the admin console is reachable from the whole internet. This tier has no allow_internet_ingress gate and applies the entry as given. If that is intended, ignore this warning. Otherwise replace it with your own range, for example [\"203.0.113.10/32\"]."
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_https" {
@@ -305,7 +348,7 @@ resource "aws_iam_role_policy" "secrets" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
+    Statement = concat([{
       Effect = "Allow"
       Action = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
       Resource = concat([
@@ -313,6 +356,31 @@ resource "aws_iam_role_policy" "secrets" {
         aws_secretsmanager_secret.session_keys.arn,
         aws_secretsmanager_secret.admin_initial_password.arn,
       ], aws_secretsmanager_secret.asm_cluster_key[*].arn)
+      }], var.enable_customer_managed_key ? [{
+      Effect    = "Allow"
+      Action    = ["kms:Decrypt"]
+      Resource  = aws_kms_key.main[0].arn
+      Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
+  })
+}
+
+# The pre-patch Run Command takes the RDS snapshot from this instance, so the
+# instance role needs to create one, and only of this deployment's database.
+resource "aws_iam_role_policy" "pre_patch_snapshot" {
+  count = local.use_rds ? 1 : 0
+  name  = "${local.name_prefix}-pre-patch-rds-snapshot"
+  role  = aws_iam_role.vm.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = ["rds:CreateDBSnapshot", "rds:AddTagsToResource"]
+      Resource = [
+        aws_db_instance.main[0].arn,
+        "arn:aws:rds:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:snapshot:*",
+      ]
     }]
   })
 }
@@ -583,7 +651,7 @@ resource "aws_iam_role_policy" "db_ec2_backup" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
@@ -611,7 +679,12 @@ resource "aws_iam_role_policy" "db_ec2_backup" {
         Action   = ["ec2:DescribeVolumes", "ec2:DescribeSnapshots"]
         Resource = "*"
       },
-    ]
+      ], var.enable_customer_managed_key ? [{
+        Effect    = "Allow"
+        Action    = ["kms:Decrypt"]
+        Resource  = aws_kms_key.main[0].arn
+        Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
   })
 }
 
@@ -721,10 +794,14 @@ resource "aws_instance" "db_ec2" {
           SECRET_ARN=${aws_secretsmanager_secret.db.arn}
           DB_CIDR=${data.aws_subnet.db[0].cidr_block}
 
-          # Resolve the attached data volume by elimination: the only "disk"-type
-          # block device that is not the root and not currently mounted.
+          # Resolve the attached data volume: the one whole disk with no partitions
+          # and no child devices. The root disk carries partitions, and lsblk -p
+          # already prints /dev/... paths.
           for _ in $(seq 1 60); do
-            DEV=$(lsblk -nrpo NAME,TYPE,MOUNTPOINT,PKNAME | awk '$2=="disk" && $3=="" {print "/dev/"$1; exit}')
+            DEV=""
+            for d in $(lsblk -dnrpo NAME,TYPE | awk '$2=="disk" {print $1}'); do
+              if [ "$(lsblk -nrpo NAME "$d" | wc -l)" -eq 1 ]; then DEV=$d; break; fi
+            done
             if [ -n "$DEV" ]; then break; fi
             sleep 2
           done
@@ -734,7 +811,7 @@ resource "aws_instance" "db_ec2" {
           fi
           mkdir -p /var/lib/postgresql/16/main
           UUID=$(blkid -s UUID -o value "$DEV")
-          grep -q "$$UUID" /etc/fstab || echo "UUID=$$UUID /var/lib/postgresql/16/main xfs defaults,nofail 0 2" >> /etc/fstab
+          grep -q "$UUID" /etc/fstab || echo "UUID=$UUID /var/lib/postgresql/16/main xfs defaults,nofail 0 2" >> /etc/fstab
           mountpoint -q /var/lib/postgresql/16/main || mount /var/lib/postgresql/16/main
           chown -R postgres:postgres /var/lib/postgresql
 
@@ -747,16 +824,16 @@ resource "aws_instance" "db_ec2" {
           grep -q "^listen_addresses" "$CONF" || echo "listen_addresses = '*'" >> "$CONF"
           grep -q "^ssl = on"          "$CONF" || echo "ssl = on"             >> "$CONF"
           grep -q "^password_encryption" "$CONF" || echo "password_encryption = scram-sha-256" >> "$CONF"
-          grep -q "host hailbytes hailbytes $$DB_CIDR scram-sha-256" "$HBA" \
-            || echo "host hailbytes hailbytes $$DB_CIDR scram-sha-256" >> "$HBA"
+          grep -q "host hailbytes hailbytes $DB_CIDR scram-sha-256" "$HBA" \
+            || echo "host hailbytes hailbytes $DB_CIDR scram-sha-256" >> "$HBA"
           systemctl enable postgresql
           systemctl start postgresql
 
           PW=$(aws --region "$REGION" secretsmanager get-secret-value --secret-id "$SECRET_ARN" \
                 | jq -r '.SecretString | fromjson | .password')
           sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='hailbytes'" | grep -q 1 \
-            || sudo -u postgres psql -c "CREATE USER hailbytes WITH PASSWORD '$$PW';"
-          sudo -u postgres psql -c "ALTER USER hailbytes WITH PASSWORD '$$PW';"
+            || sudo -u postgres psql -c "CREATE USER hailbytes WITH PASSWORD '$PW';"
+          sudo -u postgres psql -c "ALTER USER hailbytes WITH PASSWORD '$PW';"
           sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='hailbytes'" | grep -q 1 \
             || sudo -u postgres psql -c "CREATE DATABASE hailbytes OWNER hailbytes;"
     runcmd:
@@ -901,6 +978,13 @@ resource "aws_instance" "vm" {
       redis_host                = local.effective_redis_host
       redis_port                = local.effective_redis_port
       redis_tls                 = local.provision_managed_redis ? true : var.redis_endpoint_override_tls
+      # Shared-DB coordinates. bootstrap.sh's write_ha_env_file refuses to write
+      # /etc/hailbytes-sat/env unless db_fqdn, db_user and db_name are present.
+      db_fqdn    = local.db_host
+      db_port    = local.db_port
+      db_user    = local.db_username
+      db_name    = local.db_dbname
+      db_sslmode = local.use_external_db ? var.external_db_sslmode : "require"
       },
       # ASM only, so SAT's payload -- and therefore every SAT instance -- is unchanged.
       var.product == "asm" ? {
@@ -1367,7 +1451,7 @@ resource "aws_iam_role_policy" "backup_put" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -1382,7 +1466,12 @@ resource "aws_iam_role_policy" "backup_put" {
         Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
         Resource = "arn:aws:s3:::${local.effective_backup_bucket}"
       },
-    ]
+      ], var.enable_customer_managed_key ? [{
+        Effect    = "Allow"
+        Action    = ["kms:GenerateDataKey*", "kms:Decrypt"]
+        Resource  = aws_kms_key.main[0].arn
+        Condition = { StringEquals = { "kms:ViaService" = "s3.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
   })
 }
 
@@ -1530,8 +1619,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
   bucket = aws_s3_bucket.alb_logs[0].id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm     = var.enable_customer_managed_key ? "aws:kms" : "AES256"
-      kms_master_key_id = var.enable_customer_managed_key ? aws_kms_key.main[0].arn : null
+      # ELB access logs support only SSE-S3 (AES256); SSE-KMS is refused.
+      sse_algorithm = "AES256"
     }
   }
 }
@@ -1645,7 +1734,7 @@ resource "aws_iam_role_policy" "flow_logs" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -1663,7 +1752,12 @@ resource "aws_iam_role_policy" "flow_logs" {
         Action   = ["logs:DescribeLogGroups"]
         Resource = "*"
       },
-    ]
+      ], var.enable_customer_managed_key ? [{
+        Effect    = "Allow"
+        Action    = ["kms:Encrypt", "kms:ReEncrypt*", "kms:Decrypt", "kms:GenerateDataKey*", "kms:Describe*"]
+        Resource  = aws_kms_key.main[0].arn
+        Condition = { StringEquals = { "kms:ViaService" = "logs.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
   })
 }
 

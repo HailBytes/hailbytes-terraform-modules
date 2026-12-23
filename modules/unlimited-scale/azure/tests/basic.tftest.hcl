@@ -156,13 +156,13 @@ run "sat_payload_is_unchanged" {
   }
 
   assert {
-    condition     = !contains(keys(jsondecode(base64decode(azurerm_linux_virtual_machine_scale_set.main.custom_data)).hailbytes), "db_name")
-    error_message = "the SAT payload must not change: db_name is ASM-only"
+    condition     = contains(keys(jsondecode(base64decode(azurerm_linux_virtual_machine_scale_set.main.custom_data)).hailbytes), "db_name")
+    error_message = "the SAT payload must carry db_name: the image refuses to write a DSN without it"
   }
 
   assert {
-    condition     = !contains(keys(jsondecode(base64decode(azurerm_linux_virtual_machine_scale_set.main.custom_data)).hailbytes), "db_user")
-    error_message = "the SAT payload must not change: db_user is ASM-only"
+    condition     = contains(keys(jsondecode(base64decode(azurerm_linux_virtual_machine_scale_set.main.custom_data)).hailbytes), "db_user")
+    error_message = "the SAT payload must carry db_user: the image refuses to write a DSN without it"
   }
 }
 

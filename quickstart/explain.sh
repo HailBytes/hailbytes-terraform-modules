@@ -229,7 +229,7 @@ if has "exceeding approved" || has "QuotaExceeded" || has "OperationNotAllowed" 
         do_ "See what this subscription can actually run today:"
         cmd "az vm list-usage --location <region> \\"
         cmd "  --query \"[?contains(name.value,'Family')].[name.value,currentValue,limit]\" \\"
-        cmd "  -o tsv | awk -F'\\t' '\$3+0>0'"
+        cmd "  -o tsv | awk -F'\\t' '\$2+0<\$3+0'"
         cont "Then set vm_size to a size in a family that has room."
         printf '\n'
         cont "Note that every Dsv5 size — D2s_v5 through D64s_v5 — draws ONE"

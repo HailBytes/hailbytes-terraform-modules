@@ -29,6 +29,9 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/hailbytes/hailbytes-terraform-modules"
+# Absolute, captured before the cd below: "$0" is relative when run as
+# `bash quickstart/azure-single/cloudshell.sh`, and a relative path breaks after cd.
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
 RG="${HB_RESOURCE_GROUP:-}"
 CUSTOMER="${HB_CUSTOMER:-}"
 if [[ -n "$CUSTOMER" && ! "$CUSTOMER" =~ ^[a-z][a-z0-9-]{1,15}$ ]]; then
@@ -61,6 +64,7 @@ if [[ ! -f main.tf ]]; then
     git clone --depth 1 "$REPO_URL" "$CLONE"
   fi
   cd "$CLONE/quickstart/azure-single"
+  SCRIPT_DIR="$PWD"
 fi
 
 if [[ -f terraform.tfvars ]]; then
@@ -102,7 +106,7 @@ fi
 # otherwise the first apply fails with "API version ... was not found for
 # Microsoft.X", which points at the API version rather than the cause.
 # Idempotent; safe to re-run.
-PREFLIGHT="$(dirname "$0")/../preflight-azure.sh"
+PREFLIGHT="$SCRIPT_DIR/../preflight-azure.sh"
 if [[ -x "$PREFLIGHT" ]]; then
   echo "==> Subscription preflight (resource providers, marketplace terms)"
   # With a customer set, main.tf does not accept the Marketplace terms (they are

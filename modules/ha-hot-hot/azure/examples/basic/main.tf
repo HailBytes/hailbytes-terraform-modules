@@ -81,6 +81,7 @@ module "hailbytes_asm_ha" {
   location               = var.location
   vm_subnet_id           = var.vm_subnet_id
   lb_subnet_id           = var.vm_subnet_id
+  vm_subnet_is_lb_subnet = true
   db_delegated_subnet_id = var.db_delegated_subnet_id
   private_dns_zone_id    = var.private_dns_zone_id
   allowed_cidrs          = var.allowed_cidrs

@@ -318,7 +318,7 @@ URL=$(terraform output -raw console_url)
 AUTH="Bearer"; [ "$PRODUCT" = asm ] && AUTH="Token"
 curl -kf -H "Authorization: $AUTH <admin API key>" "${URL}api/instance/export" -o "$CUSTOMER-export.tar.gz"
 terraform output -raw backup_bucket_name; echo
-terraform output -raw alb_access_logs_bucket 2>/dev/null; echo   # autoscale only
+terraform output -raw alb_access_logs_bucket 2>/dev/null; echo   # autoscale, or HA with enable_alb_access_logging = true (prints nothing otherwise)
 ```
 
 **2. Lift deletion protection in its own apply** (HA and autoscale):
@@ -328,13 +328,16 @@ terraform apply -var deletion_protection=false
 ```
 
 **3. Empty the buckets destroy cannot delete.** The backup bucket is
-Object-Locked and not force-destroyed, by design, and autoscale's access-log
-bucket fills from the first request. Each needs every object version gone.
-Deleting from the backup bucket needs `s3:BypassGovernanceRetention`.
+Object-Locked and not force-destroyed, by design. The access-log bucket is
+versioned and not force-destroyed too, and it fills from the first request on
+autoscale (always on) and on HA only when `enable_alb_access_logging = true`.
+Each needs every object version gone. Deleting from the backup bucket needs
+`s3:BypassGovernanceRetention`.
 
 ```bash
 ../empty-bucket-aws.sh "$(terraform output -raw backup_bucket_name)" --region "$AWS_REGION"
-../empty-bucket-aws.sh "$(terraform output -raw alb_access_logs_bucket)" --region "$AWS_REGION"   # autoscale only
+# autoscale, or HA with enable_alb_access_logging = true; skip otherwise
+[ -n "$(terraform output -raw alb_access_logs_bucket)" ] && ../empty-bucket-aws.sh "$(terraform output -raw alb_access_logs_bucket)" --region "$AWS_REGION"
 ```
 
 It refuses any bucket without a `Product=hailbytes-*` tag and asks you to type

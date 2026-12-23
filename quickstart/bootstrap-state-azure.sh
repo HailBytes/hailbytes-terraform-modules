@@ -201,8 +201,16 @@ if [ -n "$PRINCIPAL" ]; then
     if az_ role assignment create --role "Storage Blob Data Contributor" \
         --assignee "$PRINCIPAL" --scope "$SCOPE" -o none 2>/dev/null; then
         ok "granted Storage Blob Data Contributor to ${PRINCIPAL}"
-    else
+    elif [ -n "$(az_ role assignment list --assignee "$PRINCIPAL" --scope "$SCOPE" \
+            --role "Storage Blob Data Contributor" --query '[0].id' -o tsv 2>/dev/null)" ]; then
         ok "Storage Blob Data Contributor already held by ${PRINCIPAL}"
+    else
+        # The grant failed and nothing already grants the role: say so, instead of
+        # reporting "already held" and letting the container step fail 60s later.
+        note "could not grant Storage Blob Data Contributor to ${PRINCIPAL} and it is not held."
+        note "Needs Owner or User Access Administrator on ${STATE_RG}. Grant it by hand:"
+        note "  az role assignment create --role 'Storage Blob Data Contributor' \\"
+        note "    --assignee ${PRINCIPAL} --scope ${SCOPE}"
     fi
 else
     note "could not identify the signed-in principal -- grant the data role by hand:"
@@ -260,3 +268,6 @@ note "If state already exists locally in that directory, 'terraform init' offers
 note "to copy it to the new backend. Say yes -- that is the migration."
 note "Commit backend.tf. Losing it means the next init starts from empty state."
 say ""
+# Exit non-zero when the container was never created, so a caller cannot mistake
+# a half-finished bootstrap for a finished one.
+[ "$container_ready" -eq 1 ] || exit 1

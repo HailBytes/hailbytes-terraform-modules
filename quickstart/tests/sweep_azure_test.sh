@@ -91,6 +91,7 @@ az() {
         *"keyvault key show"*)          printf '%b' "${MOCK_KV_KEY_ID-}" ;;
         *"keyvault certificate list"*)  printf '%b' "${MOCK_KV_CERTS-}" ;;
         *"keyvault certificate show"*)  printf '%b' "${MOCK_KV_CERT_ID-}" ;;
+        *"identity list"*"-db-id"*"principalId"*) printf '%b' "${MOCK_DB_PRINCIPAL-}" ;;
         *"identity list"*"principalId"*) printf '%b' "${MOCK_SHARED_PRINCIPAL-}" ;;
         *"identity list"*)              printf '%b' "${MOCK_IDENTITIES-}" ;;
         *"storage container list"*)     printf '%b' "${MOCK_CONTAINERS-}" ;;
@@ -310,6 +311,19 @@ has   "its Key Vault grant has one address"      "azurerm_role_assignment.vm_ide
 has   "its backup grant has one address"         "azurerm_role_assignment.vm_identity_backup_writer[0]" "$o"
 hasnt "neither is filed under a VM index"        "vm_kv_secrets_user[" "$o"
 hasnt "the identity is not called unrecognised"  "unrecognised managed identity 'hb-vm-id'" "$o"
+
+# The DB VM's own identity (`<prefix>-db-id`) is imported under its own address,
+# and its single Key Vault grant is placed there, not under the shared identity's
+# address and not as a VM index. The shared identity (`-vm-id`) keeps its own.
+o="$(MOCK_KV_IDS='/subscriptions/S/resourceGroups/RG/providers/Microsoft.KeyVault/vaults/hb-kv\n' \
+     MOCK_IDENTITIES='hb-db-id\n' MOCK_DB_PRINCIPAL='p-db\n' \
+     MOCK_ROLE_ASSIGNMENTS='Key Vault Secrets User\tguid-5\tp-db\n' \
+     bash "$SWEEP" imports hbtest-rg-01 2>&1)"
+has   "the DB VM identity is imported under its own address" "azurerm_user_assigned_identity.db_vm[0]'" "$o"
+has   "its Key Vault grant has its own address"              "azurerm_role_assignment.db_vm_identity_kv_secrets_user[0]" "$o"
+hasnt "the DB identity is not filed as the shared identity"  "azurerm_user_assigned_identity.vm'" "$o"
+hasnt "and its grant is not filed under the shared address"  "azurerm_role_assignment.vm_identity_kv_secrets_user" "$o"
+hasnt "and it is not called unrecognised"                    "unrecognised managed identity 'hb-db-id'" "$o"
 
 # The opt-in shared backend certificate: the certificate imports under its own
 # address, and its Key Vault-managed backing secret and key are not "unrecognised".

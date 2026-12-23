@@ -122,7 +122,28 @@ resource "aws_kms_key" "ebs" {
   description             = "EBS encryption key for ${local.name_prefix}"
   deletion_window_in_days = 30
   enable_key_rotation     = true
-  tags                    = local.common_tags
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "EnableRootAccountAdministration"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        # CloudWatch Logs is a service principal: IAM policy alone cannot grant it.
+        Sid       = "AllowCloudWatchLogsFlowLogGroup"
+        Effect    = "Allow"
+        Principal = { Service = "logs.${data.aws_region.current.name}.amazonaws.com" }
+        Action    = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+        Resource  = "*"
+        Condition = { ArnLike = { "kms:EncryptionContext:aws:logs:arn" = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/vpc-flow-logs/${local.name_prefix}*" } }
+      },
+    ]
+  })
+  tags = local.common_tags
 }
 
 resource "aws_kms_alias" "ebs" {
@@ -439,7 +460,7 @@ resource "aws_iam_role_policy" "backup_put" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -453,6 +474,37 @@ resource "aws_iam_role_policy" "backup_put" {
         Effect   = "Allow"
         Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
         Resource = "arn:aws:s3:::${local.effective_backup_bucket}"
+      },
+      ], var.enable_customer_managed_key ? [{
+        Effect    = "Allow"
+        Action    = ["kms:GenerateDataKey*", "kms:Decrypt"]
+        Resource  = aws_kms_key.ebs[0].arn
+        Condition = { StringEquals = { "kms:ViaService" = "s3.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
+  })
+}
+
+resource "aws_iam_role_policy" "snapshot" {
+  name = "${local.name_prefix}-snapshot"
+  role = aws_iam_role.vm.id
+
+  # The pre-patch document runs `aws ec2 create-snapshot` on the instance, so
+  # the instance role needs this regardless of the backup bucket settings.
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ec2:CreateSnapshot"]
+        Resource = [aws_ebs_volume.data.arn, "arn:aws:ec2:${data.aws_region.current.id}:${data.aws_caller_identity.current.account_id}:snapshot/*"]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ec2:CreateTags"]
+        Resource = "arn:aws:ec2:${data.aws_region.current.id}:${data.aws_caller_identity.current.account_id}:snapshot/*"
+        Condition = {
+          StringEquals = { "ec2:CreateAction" = "CreateSnapshot" }
+        }
       },
     ]
   })
@@ -488,7 +540,7 @@ resource "aws_ssm_document" "pre_patch_backup" {
             "if [ -n \"$BUCKET\" ]; then export AWS_S3_BUCKET=\"$BUCKET\"; fi",
             "export AWS_S3_PREFIX=\"${local.backup_object_prefix}$${TS}\"",
             "export AWS_DEFAULT_REGION='${data.aws_region.current.id}'",
-            "if [ -x /opt/hailbytes/bin/ha-pre-patch-backup.sh ]; then sudo -E /opt/hailbytes/bin/ha-pre-patch-backup.sh; else echo 'WARN: /opt/hailbytes/bin/ha-pre-patch-backup.sh not present on this AMI; skipping local bundle.'; fi",
+            "if [ -x /opt/hailbytes/bin/ha-pre-patch-backup.sh ]; then sudo -E /opt/hailbytes/bin/ha-pre-patch-backup.sh; else echo 'ERROR: /opt/hailbytes/bin/ha-pre-patch-backup.sh not present on this AMI. Rebuild from main; the Packer provision.sh now installs the script.' >&2; exit 1; fi",
             "aws ec2 create-snapshot --volume-id '${aws_ebs_volume.data.id}' --description \"hailbytes-${var.product} pre-patch $${TS}\" --tag-specifications \"ResourceType=snapshot,Tags=[{Key=Module,Value=hailbytes-terraform-modules},{Key=Phase,Value=pre-patch},{Key=Name,Value=${local.name_prefix}-pre-patch-$${TS}}]\"",
           ]
         }
@@ -532,7 +584,7 @@ resource "aws_iam_role_policy" "flow_logs" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -550,7 +602,12 @@ resource "aws_iam_role_policy" "flow_logs" {
         Action   = ["logs:DescribeLogGroups"]
         Resource = "*"
       },
-    ]
+      ], var.enable_customer_managed_key ? [{
+        Effect    = "Allow"
+        Action    = ["kms:Encrypt", "kms:ReEncrypt*", "kms:Decrypt", "kms:GenerateDataKey*", "kms:Describe*"]
+        Resource  = aws_kms_key.ebs[0].arn
+        Condition = { StringEquals = { "kms:ViaService" = "logs.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
   })
 }
 

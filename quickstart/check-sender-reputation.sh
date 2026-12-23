@@ -110,11 +110,13 @@ for entry in "${BLOCKLISTS[@]}"; do
 done
 echo
 
+checked=0
 for ip in "${IPS[@]}"; do
     if ! [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         echo "  SKIP ${ip} — not an IPv4 address (DNSBL checks are IPv4-only here)"
         continue
     fi
+    checked=$((checked + 1))
     rev="$(reverse_ip "$ip")"
     echo "=============================================================="
     echo " ${ip}"
@@ -143,6 +145,11 @@ for ip in "${IPS[@]}"; do
     done
     echo
 done
+
+if [ "$checked" -eq 0 ]; then
+    echo "ERROR: no IPv4 address was checked, so nothing was verified." >&2
+    exit 2
+fi
 
 if [ "$any_listed" -eq 1 ]; then
     echo "At least one sending IP is on a blocklist. Deliverability will suffer"

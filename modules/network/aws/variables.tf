@@ -7,6 +7,10 @@ variable "vpc_cidr" {
   description = "CIDR block for the VPC. /16 is recommended; the module subdivides it into /24 subnets across the chosen AZs."
   type        = string
   default     = "10.0.0.0/16"
+  validation {
+    condition     = tonumber(split("/", var.vpc_cidr)[1]) <= 20
+    error_message = "vpc_cidr must be /20 or larger. The module carves subnets with cidrsubnet(..., 8, ...), so a smaller VPC yields subnets below /28, which AWS rejects at apply after the VPC is already created."
+  }
 }
 
 variable "az_count" {

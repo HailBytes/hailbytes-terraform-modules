@@ -115,12 +115,73 @@ data "aws_ami" "hailbytes" {
 
 # ----- KMS -----
 
+# The Auto Scaling service-linked role is created the first time an Auto Scaling
+# group is created, so it may not exist when this key is created. A key policy
+# must name existing principals (KMS PutKeyPolicy docs), so the grant to the role
+# is added only when the role exists. A missing role leaves the policy valid.
+data "aws_iam_roles" "autoscaling_slr" {
+  count       = var.enable_customer_managed_key ? 1 : 0
+  path_prefix = "/aws-service-role/autoscaling.amazonaws.com/"
+  name_regex  = "^AWSServiceRoleForAutoScaling$"
+}
+
 resource "aws_kms_key" "main" {
   count                   = var.enable_customer_managed_key ? 1 : 0
   description             = "${local.name_prefix} CMK for EBS, RDS, Secrets, S3 logs"
   deletion_window_in_days = 30
   enable_key_rotation     = true
-  tags                    = local.common_tags
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat([
+      {
+        Sid       = "EnableRootAccountAdministration"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        # CloudWatch Logs is a service principal: IAM policy alone cannot grant it.
+        Sid       = "AllowCloudWatchLogsFlowLogGroup"
+        Effect    = "Allow"
+        Principal = { Service = "logs.${data.aws_region.current.name}.amazonaws.com" }
+        Action    = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+        Resource  = "*"
+        Condition = { ArnLike = { "kms:EncryptionContext:aws:logs:arn" = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/vpc-flow-logs/${local.name_prefix}*" } }
+      },
+      {
+        # CloudWatch alarms publish to the SSE-KMS alerts topic (SNS docs: "Enable
+        # compatibility between event sources from AWS services and encrypted topics").
+        Sid       = "AllowCloudWatchAlarmsToPublishToAlerts"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = ["kms:GenerateDataKey*", "kms:Decrypt"]
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id } }
+      },
+      ], length(data.aws_iam_roles.autoscaling_slr[0].arns) > 0 ? [
+      {
+        # EC2 Auto Scaling's service-linked role has no access to customer managed
+        # keys by default (EC2 Auto Scaling: "Required AWS KMS key policy for use with
+        # encrypted volumes"). Use the key, and CreateGrant for AWS resources only.
+        Sid       = "AllowAutoScalingServiceLinkedRoleUseKey"
+        Effect    = "Allow"
+        Principal = { AWS = tolist(data.aws_iam_roles.autoscaling_slr[0].arns)[0] }
+        Action    = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
+        Resource  = "*"
+      },
+      ] : [], length(data.aws_iam_roles.autoscaling_slr[0].arns) > 0 ? [
+      {
+        Sid       = "AllowAutoScalingServiceLinkedRoleAttachPersistentResources"
+        Effect    = "Allow"
+        Principal = { AWS = tolist(data.aws_iam_roles.autoscaling_slr[0].arns)[0] }
+        Action    = "kms:CreateGrant"
+        Resource  = "*"
+        Condition = { Bool = { "kms:GrantIsForAWSResource" = true } }
+      },
+    ] : [])
+  })
+  tags = local.common_tags
 }
 
 resource "aws_kms_alias" "main" {
@@ -136,6 +197,18 @@ resource "aws_security_group" "alb" {
   description = "ALB ingress"
   vpc_id      = var.vpc_id
   tags        = local.common_tags
+}
+
+# 0.0.0.0/0 in allowed_cidrs opens the admin listener to the whole internet.
+# This tier has no allow_internet_ingress gate (single-vm does), so the entry
+# is applied as given. Filtering it here would strip the only ingress of an
+# existing wide-open deployment on its next apply, so this check warns and
+# never blocks. See SECURITY-DEFAULTS.md and issue #68.
+check "admin_console_not_internet_open" {
+  assert {
+    condition     = !contains(var.allowed_cidrs, "0.0.0.0/0")
+    error_message = "allowed_cidrs contains \"0.0.0.0/0\", so the admin console is reachable from the whole internet. This tier has no allow_internet_ingress gate and applies the entry as given. If that is intended, ignore this warning. Otherwise replace it with your own range, for example [\"203.0.113.10/32\"]."
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_https" {
@@ -330,7 +403,7 @@ resource "aws_iam_role_policy" "secrets" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
+    Statement = concat([{
       Effect = "Allow"
       Action = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
       Resource = concat(
@@ -338,7 +411,12 @@ resource "aws_iam_role_policy" "secrets" {
         aws_secretsmanager_secret.asm_cluster_key[*].arn,
         aws_secretsmanager_secret.admin_initial_password[*].arn,
       )
-    }]
+      }], var.enable_customer_managed_key ? [{
+      Effect    = "Allow"
+      Action    = ["kms:Decrypt"]
+      Resource  = aws_kms_key.main[0].arn
+      Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
   })
 }
 
@@ -801,6 +879,13 @@ resource "aws_launch_template" "main" {
       redis_host       = local.effective_redis_host
       redis_port       = local.effective_redis_port
       redis_tls        = local.provision_managed_redis ? true : var.redis_endpoint_override_tls
+      # Shared-DB coordinates. bootstrap.sh's write_ha_env_file refuses to write
+      # /etc/hailbytes-sat/env unless db_fqdn, db_user and db_name are present.
+      db_fqdn    = aws_db_instance.primary.address
+      db_port    = aws_db_instance.primary.port
+      db_user    = aws_db_instance.primary.username
+      db_name    = aws_db_instance.primary.db_name
+      db_sslmode = "require"
       },
       # ASM only, so SAT's payload -- and therefore every SAT instance -- is unchanged.
       var.product == "asm" ? {
@@ -943,7 +1028,7 @@ resource "aws_iam_role_policy" "flow_logs" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -961,7 +1046,12 @@ resource "aws_iam_role_policy" "flow_logs" {
         Action   = ["logs:DescribeLogGroups"]
         Resource = "*"
       },
-    ]
+      ], var.enable_customer_managed_key ? [{
+        Effect    = "Allow"
+        Action    = ["kms:Encrypt", "kms:ReEncrypt*", "kms:Decrypt", "kms:GenerateDataKey*", "kms:Describe*"]
+        Resource  = aws_kms_key.main[0].arn
+        Condition = { StringEquals = { "kms:ViaService" = "logs.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
   })
 }
 
@@ -1275,7 +1365,7 @@ resource "aws_iam_role_policy" "backup_put" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -1290,7 +1380,32 @@ resource "aws_iam_role_policy" "backup_put" {
         Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
         Resource = "arn:aws:s3:::${local.effective_backup_bucket}"
       },
-    ]
+      ], var.enable_customer_managed_key ? [{
+        Effect    = "Allow"
+        Action    = ["kms:GenerateDataKey*", "kms:Decrypt"]
+        Resource  = aws_kms_key.main[0].arn
+        Condition = { StringEquals = { "kms:ViaService" = "s3.${data.aws_region.current.name}.amazonaws.com" } }
+    }] : [])
+  })
+}
+
+# The pre-patch Run Command below ends with `aws rds create-db-snapshot`, run by
+# the instance with its own profile. Without this the last step fails with
+# AccessDenied after the bundle is already uploaded.
+resource "aws_iam_role_policy" "rds_snapshot" {
+  name = "${local.name_prefix}-rds-snapshot"
+  role = aws_iam_role.vm.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = ["rds:CreateDBSnapshot", "rds:AddTagsToResource"]
+      Resource = [
+        aws_db_instance.primary.arn,
+        "arn:aws:rds:${data.aws_region.current.id}:${data.aws_caller_identity.current.account_id}:snapshot:*",
+      ]
+    }]
   })
 }
 
