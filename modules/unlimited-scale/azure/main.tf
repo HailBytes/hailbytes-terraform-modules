@@ -287,6 +287,18 @@ resource "azurerm_key_vault_secret" "admin_initial_password" {
   depends_on = [azurerm_role_assignment.kv_writer]
 }
 
+# 0.0.0.0/0 in allowed_cidrs opens the admin listener to the whole internet.
+# This tier has no allow_internet_ingress gate (single-vm does), so the entry
+# is applied as given. Filtering it here would strip the only ingress of an
+# existing wide-open deployment on its next apply, so this check warns and
+# never blocks. See SECURITY-DEFAULTS.md and issue #68.
+check "admin_console_not_internet_open" {
+  assert {
+    condition     = !contains(var.allowed_cidrs, "0.0.0.0/0")
+    error_message = "allowed_cidrs contains \"0.0.0.0/0\", so the admin console is reachable from the whole internet. This tier has no allow_internet_ingress gate and applies the entry as given. If that is intended, ignore this warning. Otherwise replace it with your own range, for example [\"203.0.113.10/32\"]."
+  }
+}
+
 # ----- NSG (allowed_cidrs ingress) -----
 #
 # Mirrors the ha-hot-hot/azure pattern: build an NSG with one allow-https
@@ -553,11 +565,13 @@ resource "azurerm_linux_virtual_machine_scale_set" "main" {
       redis_host     = local.effective_redis_host
       redis_port     = local.effective_redis_port
       redis_tls      = local.provision_managed_redis ? true : var.redis_endpoint_override_tls
+      # Both products: the image's shared-DB path refuses to write a DSN
+      # without db_user and db_name (cloud_tools/bootstrap.sh write_ha_env_file).
+      db_name = azurerm_postgresql_flexible_server_database.main.name
+      db_user = azurerm_postgresql_flexible_server.primary.administrator_login
       },
-      # ASM only, so SAT's payload -- and therefore every SAT instance -- is unchanged.
+      # ASM only, so SAT's payload keeps the ASM-only keys out of every SAT instance.
       var.product == "asm" ? {
-        db_name                     = azurerm_postgresql_flexible_server_database.main.name
-        db_user                     = azurerm_postgresql_flexible_server.primary.administrator_login
         asm_cluster_key_secret_name = azurerm_key_vault_secret.asm_cluster_key[0].name
         admin_password_secret_name  = azurerm_key_vault_secret.admin_initial_password[0].name
       } : {},

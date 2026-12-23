@@ -133,3 +133,9 @@ output "session_keys_secret_arn" {
   description = "Secrets Manager ARN holding the shared session HMAC and encryption keys. Both nodes read this; rotating it invalidates every live session."
   value       = module.this.session_keys_secret_arn
 }
+
+output "alb_access_logs_bucket" {
+  description = "S3 bucket name receiving ALB access logs. Empty string when enable_alb_access_logging is false."
+  value       = module.this.alb_access_logs_bucket
+  sensitive   = false
+}

@@ -309,6 +309,7 @@ if [ -n "$quota" ] && [ "$quota" != "None" ]; then
     fi
 else
     echo "Could not read the quota (Service Quotas read access may be missing)."
+    problem "Could not read the Running On-Demand vCPU limit in ${REGION}. Check it by hand before deploying."
     echo "Check by hand before deploying -- this tier needs ${needed} vCPUs:"
     echo "  aws service-quotas get-service-quota --region ${REGION} \\"
     echo "    --service-code ec2 --quota-code L-1216C47A"
@@ -342,7 +343,7 @@ headroom() {  # headroom <label> <service-code> <quota-code> <used> <needed>
                --service-code "$service" --quota-code "$code" --query 'Quota.Value' --output text 2>/dev/null || true)"
     limit="${limit%%.*}"
     case "${used}:${limit}" in
-        *[!0-9:]*|:*|*:) echo "  ${label}: could not read the limit or the usage; this deployment needs ${need}."; return ;;
+        *[!0-9:]*|:*|*:) echo "  ${label}: could not read the limit or the usage; this deployment needs ${need}."; problem "Could not read the ${label} limit or usage in ${REGION}. Check it by hand before deploying."; return ;;
     esac
     echo "  ${label}: ${used} used of ${limit} -- this deployment needs ${need}."
     if [ $(( limit - used )) -lt "$need" ]; then

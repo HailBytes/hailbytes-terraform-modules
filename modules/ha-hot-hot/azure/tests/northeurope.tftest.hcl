@@ -183,8 +183,20 @@ run "self_managed_db_mode_provisions_a_db_vm" {
   # The db VM's identity must read the same Key Vault secret the app VMs do —
   # its cloud-init sets the hailbytes role's password from it.
   assert {
-    condition     = length(azurerm_role_assignment.db_vm_kv_reader) == 1
-    error_message = "The Postgres VM cannot set the hailbytes role password without reading the vault."
+    condition     = azurerm_linux_virtual_machine.db_vm[0].identity[0].type == "UserAssigned" && length(azurerm_role_assignment.db_vm_identity_kv_secrets_user) == 1
+    error_message = "The Postgres VM cannot set the hailbytes role password without its own identity holding the vault grant."
+  }
+
+  # Least privilege: the DB VM's identity holds Key Vault Secrets User and nothing
+  # else. It must not be the app VMs' shared identity, which also has backup write.
+  assert {
+    condition     = azurerm_role_assignment.db_vm_identity_kv_secrets_user[0].role_definition_name == "Key Vault Secrets User"
+    error_message = "The DB VM identity must hold only Key Vault Secrets User on its own identity."
+  }
+
+  assert {
+    condition     = endswith(azurerm_user_assigned_identity.db_vm[0].name, "-db-id") && !endswith(azurerm_user_assigned_identity.db_vm[0].name, "-vm-id")
+    error_message = "The DB VM must have its own identity; the shared -vm-id identity (with backup write) must not be attached to it."
   }
 
   assert {

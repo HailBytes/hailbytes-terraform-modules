@@ -14,6 +14,25 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 
+- **AWS HA and autoscale, and Azure autoscale: the boot payload now carries the database host, user and name** that the SAT image requires before it writes its database settings.
+- **Database VM first boot (AWS and Azure HA) failed** on `$$` escaping and on data-disk device resolution. On Azure the database VM now uses its own identity, granted `Key Vault Secrets User` before it boots.
+- **AWS with a customer-managed key:** the key policy and instance roles now grant what CloudWatch Logs, alarms, Auto Scaling, Secrets Manager and backups need. The HA load balancer log bucket uses SSE-S3, the only option ELB supports.
+- **Missing permissions:** pre-patch snapshots on AWS, and the Key Vault grant for the single-VM disk encryption set on Azure.
+- **`quickstart/sweep-azure.sh` delete skipped its hostname guard** when the public IP list failed. Preflight, state bootstrap, the sender reputation check, the wizard, the Cloud Shell scripts and `explain.sh` now report failures and bad input.
+- Also: the admin-port rule for a shared VM/load balancer subnet, a warning for admin access open to `0.0.0.0/0`, a `/20` minimum for `vpc_cidr`, the `alb_access_logs_bucket` output on the AWS HA modules, and runbook and patching-doc corrections.
+
+  **Migration notes: what an existing deployment's plan shows.**
+
+  - **AWS autoscale: the launch template changes, so an instance refresh replaces every app instance.** One IAM role policy is added.
+  - **Azure autoscale: `custom_data` changes, so the scale set does a rolling upgrade.**
+  - AWS single, and HA with an RDS database: one IAM role policy is added for snapshots. On single, the pre-patch SSM document updates in place. HA `user_data` is ignored after creation, so running VMs keep their old payload.
+  - AWS with `enable_customer_managed_key = true` (the autoscale default): the key policy and role policies update in place, as does the HA load balancer log bucket's encryption. On an account that has never had an Auto Scaling group, a second `apply` is needed before instances can start. The identity running Terraform needs `iam:ListRoles`.
+  - Azure HA with `db_mode = "vm"`: an identity and a role assignment are added, the database VM's identity is updated in place, and `azurerm_role_assignment.db_vm_kv_reader` is destroyed. A database VM that already failed first boot is not repaired, because `custom_data` is ignored.
+  - Azure HA with a shared VM/load balancer subnet and a non-443 admin port: network security rules are added.
+  - Azure single with a customer-managed key: one role assignment is added.
+  - If you copied `ha-hot-hot/azure/examples/basic`, adding `vm_subnet_is_lb_subnet = true` removes the VM network security group and its association.
+  - A `vpc_cidr` smaller than `/20` is now refused at plan.
+
 - **AWS, every tier: the first `terraform plan` of a default deployment failed with `Invalid count argument`.** The grant that lets the instances write to the backup bucket took its `count` from the new bucket's id, which is unknown until the bucket exists. `create_backup_bucket` defaults to `true`, so this hit everyone who did not turn it off. The tests all did, with a comment that blamed the mock; the real provider fails the same way. The count now comes from the inputs. The resource keeps its address, so an existing deployment plans no change.
 - **`quickstart/aws-sat-autoscale`, `quickstart/aws-asm-autoscale` could not plan at all.** They built two private subnets for a tier that requires three. They now set `az_count = 3`, and `preflight-aws.sh autoscale` counts three Elastic IPs.
 - **`quickstart/azure-single`, `quickstart/azure-asm-single` could not plan at all.** They never asked for the public IP that their `console_url` is built from, so the plan stopped on a null value. They now set `associate_public_ip = true`, as their READMEs always said.

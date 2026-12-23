@@ -203,7 +203,7 @@ EOF
 # adopts one grant under another's address and the mistake only surfaces on a
 # later apply.
 emit_role_assignments() {
-    local scope_id vm_principals=() shared_principal name p role guid i idx kind
+    local scope_id vm_principals=() shared_principal db_principal name p role guid i idx kind
 
     for name in $(az_ vm list -g "$RG" --query "[].name" -o tsv | sort); do
         case "$name" in *-db-vm) continue ;; esac
@@ -212,6 +212,9 @@ emit_role_assignments() {
     done
     shared_principal="$(az_ identity list -g "$RG" \
         --query "[?ends_with(name, '-vm-id')].principalId" -o tsv | head -1)"
+    # The DB VM's own identity (`<prefix>-db-id`): one grant, Key Vault Secrets User.
+    db_principal="$(az_ identity list -g "$RG" \
+        --query "[?ends_with(name, '-db-id')].principalId" -o tsv | head -1)"
 
     for scope_id in \
         $(az_ keyvault list -g "$RG" --query "[].id" -o tsv) \
@@ -223,6 +226,8 @@ emit_role_assignments() {
             idx=""; kind=""
             if [ -n "$shared_principal" ] && [ "$p" = "$shared_principal" ]; then
                 kind="shared"
+            elif [ -n "$db_principal" ] && [ "$p" = "$db_principal" ]; then
+                kind="db"
             else
                 for i in "${!vm_principals[@]}"; do
                     # First match, then stop. Last-match-wins would place the grant
@@ -233,6 +238,7 @@ emit_role_assignments() {
             case "${role}|${kind}" in
                 "Key Vault Secrets Officer|")            addr="${MODULE_ADDR}.azurerm_role_assignment.kv_secret_writer" ;;
                 "Key Vault Secrets User|shared")         addr="${MODULE_ADDR}.azurerm_role_assignment.vm_identity_kv_secrets_user" ;;
+                "Key Vault Secrets User|db")             addr="${MODULE_ADDR}.azurerm_role_assignment.db_vm_identity_kv_secrets_user[0]" ;;
                 "Storage Blob Data Contributor|shared")  addr="${MODULE_ADDR}.azurerm_role_assignment.vm_identity_backup_writer[0]" ;;
                 "Key Vault Secrets User|vm")             addr="${MODULE_ADDR}.azurerm_role_assignment.vm_kv_secrets_user[${idx}]" ;;
                 "Storage Blob Data Contributor|vm")      addr="${MODULE_ADDR}.azurerm_role_assignment.vm_backup_writer[${idx}]" ;;
@@ -240,7 +246,7 @@ emit_role_assignments() {
                 "Key Vault Certificates Officer|")       addr="${MODULE_ADDR}.azurerm_role_assignment.kv_certificates_officer[0]" ;;
                 "Key Vault Secrets User|")
                     addr="${MODULE_ADDR}.azurerm_role_assignment.kv_secret_readers[\"${p}\"]"
-                    note_line "principal ${p} is not a VM identity. If it is the DB VM this is azurerm_role_assignment.db_vm_kv_reader[0]; if it came from key_vault_reader_principal_ids the address above is right." ;;
+                    note_line "principal ${p} is not a VM identity. If it is the DB VM's old system-assigned identity, that grant is no longer in the module (it moved to the DB VM's own identity); if it came from key_vault_reader_principal_ids the address above is right." ;;
                 "Key Vault Crypto Service Encryption User|")
                     addr="${MODULE_ADDR}.azurerm_role_assignment.des_kv_crypto_user[0]"
                     note_line "principal ${p}: this role is used TWICE (des_kv_crypto_user and cmk_kv_crypto_user). Check which identity it is before importing." ;;
@@ -299,8 +305,15 @@ audit_protection() {
         risky=1
     fi
 
-    local pips
-    pips="$(az_ network public-ip list -g "$rg" --query "[].[ipAddress,name,ipConfiguration.id]" -o tsv)"
+    local pips pips_rc
+    pips="$(az_ network public-ip list -g "$rg" --query "[].[ipAddress,name,ipConfiguration.id]" -o tsv)"; pips_rc=$?
+    # A failed list is not "no public IPs". Without this the hostname guard below
+    # never runs and the delete goes ahead over a live address.
+    if [ "$pips_rc" -ne 0 ]; then
+        bad "could not list public IPs in ${rg}, so the hostname guard could not run"
+        note "Nothing was deleted. Check az login and network read rights, then re-run."
+        risky=1
+    fi
     if [ -n "${pips//[[:space:]]/}" ]; then
         warn "holds $(printf '%s\n' "$pips" | grep -c .) public IP(s) -- Azure cannot undelete these"
         local ip name used host
@@ -799,6 +812,7 @@ cmd_imports() {
         case "$name" in
             *-cmk-id) emit "${M}.azurerm_user_assigned_identity.cmk[0]" "$(rid Microsoft.ManagedIdentity/userAssignedIdentities "$name")" ;;
             *-vm-id)  emit "${M}.azurerm_user_assigned_identity.vm" "$(rid Microsoft.ManagedIdentity/userAssignedIdentities "$name")" ;;
+            *-db-id)  emit "${M}.azurerm_user_assigned_identity.db_vm[0]" "$(rid Microsoft.ManagedIdentity/userAssignedIdentities "$name")" ;;
             *) warn "unrecognised managed identity '${name}' -- no module address for it" ;;
         esac
     done

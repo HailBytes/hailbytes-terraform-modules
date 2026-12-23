@@ -66,7 +66,7 @@ Marketplace terms intact, and what deliberately survives.
 
 ## Production notes
 
-- **TLS:** the default load balancer passes TLS through to per-VM self-signed certificates, so browsers warn. For a trusted certificate (and optional WAF), set `enable_application_gateway = true` and supply a PFX bundle; see [TLS termination](../../modules/ha-hot-hot/azure/README.md#tls-termination).
+- **TLS:** the default load balancer passes TLS through to per-VM self-signed certificates, so browsers warn. For a trusted certificate (and optional WAF), use `../azure-ha-byoip`: this root does not declare the Application Gateway inputs, so `enable_application_gateway = true` in `terraform.tfvars` only draws an "undeclared variable" warning and no gateway is created. That root takes `enable_application_gateway`, `appgw_tls_pfx_base64` and `appgw_backend_root_cert_pem`; see [TLS termination](../../modules/ha-hot-hot/azure/README.md#tls-termination).
 - **Costs:** roughly $585/month infrastructure plus ~$700/month marketplace software fee at the default sizing. Full breakdown and the three deployment shapes side by side: [COST_SHAPES.md](../../COST_SHAPES.md).
 - **Patching:** customer-initiated rolling image swaps with pre-patch backups and auto-rollback; see [PATCHING_AND_MIGRATION.md](../../docs/PATCHING_AND_MIGRATION.md).
 - **Full input reference:** [modules/ha-hot-hot/azure](../../modules/ha-hot-hot/azure/README.md).

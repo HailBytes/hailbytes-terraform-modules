@@ -375,6 +375,27 @@ pick_product() {
   PRODUCT="${c##*|}"
 }
 
+# The HA, database and replica figures in the cost warnings are Azure prices
+# (AZURE_COST_SHAPES.md). AWS prices by instance class (COST_SHAPES.md), so an
+# AWS deployment is pointed there instead of being shown Azure numbers.
+db_price_line() {
+  if [ "$CLOUD" = azure ]; then
+    printf '%s' 'At the HA default that is about $321/month.'
+  else
+    printf '%s' 'Price it from its instance class in COST_SHAPES.md.'
+  fi
+}
+
+replica_price_line() {
+  if [ "$CLOUD" = azure ]; then
+    local yearly
+    yearly="$(awk "BEGIN{printf \"%.0f\", ${REPLICAS}*3858}")"
+    printf '%s' "\$321/month each at the autoscale default size, so roughly \$${yearly}/year for ${REPLICAS}."
+  else
+    printf '%s' 'Price each one from its instance class in COST_SHAPES.md.'
+  fi
+}
+
 pick_tier() {
   local c
   c="$(choose "Which deployment shape?" \
@@ -385,13 +406,23 @@ pick_tier() {
 
   case "$TIER" in
     ha)
-      cost_warning "HA is roughly 2.8x the all-in cost of a single VM." \
-        "It is not 2x: HA adds a zone-redundant database (billed at 2x compute" \
-        "AND 2x storage for the standby), a shared cache, and a load balancer." \
-        "" \
-        "At 2-vCPU instances in North Europe that is about \$1,432/month all-in" \
-        "against \$514 for a single VM. See AZURE_COST_SHAPES.md for the" \
-        "line-by-line breakdown and the levers that reduce it."
+      if [ "$CLOUD" = azure ]; then
+        cost_warning "HA is roughly 2.8x the all-in cost of a single VM." \
+          "It is not 2x: HA adds a zone-redundant database (billed at 2x compute" \
+          "AND 2x storage for the standby), a shared cache, and a load balancer." \
+          "" \
+          "At 2-vCPU instances in North Europe that is about \$1,432/month all-in" \
+          "against \$514 for a single VM. See AZURE_COST_SHAPES.md for the" \
+          "line-by-line breakdown and the levers that reduce it."
+      else
+        cost_warning "HA is roughly 2.8x the all-in cost of a single VM." \
+          "It is not 2x: HA adds a zone-redundant database (billed at 2x compute" \
+          "AND 2x storage for the standby), a shared cache, and a load balancer." \
+          "" \
+          "At 2-vCPU instances that is about \$1,215/month all-in against \$435 for" \
+          "a single VM, at the list prices in COST_SHAPES.md. That file has the" \
+          "line-by-line breakdown and the levers that reduce it."
+      fi
       confirm "Understood — continue with HA?" || exit 0
       ;;
     autoscale)
@@ -454,7 +485,7 @@ pick_db_mode() {
     "$managed_label")
       cost_warning "The managed database is usually the largest single line in the bill." \
         "Zone-redundant HA bills 2x compute and 2x storage, because the standby" \
-        "is a full server. At the HA default that is about \$321/month." \
+        "is a full server. $(db_price_line)" \
         "" \
         "Two things that are NOT savings, so you are not surprised later:" \
         "  • SameZone HA costs the same as ZoneRedundant — it trades SLA for" \
@@ -491,6 +522,8 @@ pick_db_mode() {
       EXT_DB_HOST="$(ask "PostgreSQL host (resolvable from the workload subnet)")"
       [ -n "$EXT_DB_HOST" ] || die "External mode needs a host."
       EXT_DB_PORT="$(ask "PostgreSQL port" "5432")"
+      { [[ "$EXT_DB_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$EXT_DB_PORT >= 1 && 10#$EXT_DB_PORT <= 65535 )); } \
+        || die "The PostgreSQL port must be a number from 1 to 65535, not '${EXT_DB_PORT}'."
       EXT_DB_NAME="$(ask "Database name (must already exist)" "hailbytes")"
       EXT_DB_USER="$(ask "Role to connect as (needs DDL rights — the app runs migrations)" "hailbytes")"
       read -r -s -p "$(printf '%sPassword for %s%s: ' "$CYN" "$EXT_DB_USER" "$R")" EXT_DB_PASS; echo
@@ -635,11 +668,11 @@ pick_scale_knobs() {
 
   if [ "${DB_MODE:-}" != external ]; then
     REPLICAS="$(ask "Database read replicas (0-5; the module default is 2)" "0")"
+    [[ "$REPLICAS" =~ ^[0-5]$ ]] || die "Read replicas must be a whole number from 0 to 5, not '${REPLICAS}'."
     if [ "${REPLICAS:-0}" -gt 0 ] 2>/dev/null; then
       cost_warning "${REPLICAS} read replica(s) requested." \
-        "Each replica is a full database server plus its own storage — about" \
-        "\$321/month each at the autoscale default size, so roughly" \
-        "\$$(awk "BEGIN{printf \"%.0f\", ${REPLICAS}*3858}")/year for ${REPLICAS}." \
+        "Each replica is a full database server plus its own storage." \
+        "$(replica_price_line)" \
         "" \
         "A 3-instance deployment rarely needs read replicas at all. They only" \
         "help if the application is configured to route reads to them."
@@ -813,7 +846,7 @@ hcl_string() {  # hcl_string <value>
 
 # Accepts what people type (a bare address) and refuses what cannot work.
 normalize_cidr() {  # normalize_cidr <input> -> echoes a CIDR, or returns 1
-  local v="${1//[[:space:]]/}" addr len o
+  local v="${1//[[:space:]]/}" len o
   [[ "$v" == */* ]] || v="${v}/32"
   [[ "$v" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})/([0-9]{1,2})$ ]] || return 1
   len="${BASH_REMATCH[5]}"

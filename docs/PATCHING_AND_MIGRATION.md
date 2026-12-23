@@ -237,9 +237,11 @@ For procurement / security reviewers verifying the claims on this page:
 
 1. **No HailBytes admin access.** Search the modules for any IAM trust
    policy or role assignment referencing a non-customer principal. There
-   are none. The only inbound trust is to `ec2.amazonaws.com` (instance
-   role), `vpc-flow-logs.amazonaws.com` (flow log role), and `dlm.amazonaws.com`
-   (snapshot lifecycle role) — all customer-controlled.
+   are none. The only inbound trusts are to AWS service principals, each
+   for a customer-controlled role: `ec2.amazonaws.com` (instance role),
+   `vpc-flow-logs.amazonaws.com` (flow log role), `dlm.amazonaws.com`
+   (snapshot lifecycle role, single tier) and `monitoring.rds.amazonaws.com`
+   (RDS enhanced monitoring role, HA and autoscale).
 2. **No phone-home.** Search for outbound endpoints in `user_data` /
    `custom_data` / cloud-init. There are none other than (a) AWS APIs
    the instance hits via its own instance profile, (b) the AWS

@@ -56,6 +56,11 @@ Record the version you intend to move to. **Pin it** — set
 `marketplace_image_version = "1.1435.3"` rather than leaving the `"latest"`
 default.
 
+> `quickstart/azure-ha` does not declare `marketplace_image_version`. Terraform
+> only warns ("Value for undeclared variable") and ignores a line in
+> `terraform.tfvars`, so the pin silently stays `"latest"`. Set it in your own
+> module call, or use `quickstart/azure-ha-byoip`, which declares it.
+
 Pinning does not make the upgrade appear in `terraform plan`: the image
 reference is under `ignore_changes` (see Step 3), so no version change ever
 plans a replacement. What pinning buys you is knowing *which build each VM is
@@ -328,7 +333,7 @@ The schema-version endpoint on its own, for a CI/CD gate:
 
 ```bash
 curl -sk -H "Authorization: Bearer $HAILBYTES_ADMIN_API_KEY" \
-  "$(terraform output -raw schema_version_endpoint)"
+  "https://$(terraform output -raw load_balancer_public_ip)/api/instance/schema-version"
 # {"version":20260518120000,"source":"goose_db_version"}
 ```
 
@@ -496,13 +501,13 @@ earlier pin gets the backup container, Run Commands and alerts on their next
 | Variable | Azure default | Notes |
 |---|---|---|
 | `marketplace_image_version` | `"latest"` | **Pin it.** `"latest"` makes the patch invisible to `terraform plan`. |
-| `create_backup_storage_account` | `true` | Set false if a central data-protection service owns backups. |
+| `create_backup_storage_account` | `false` | Off by default in every HA, single-VM and autoscale module (`variables.tf`). The quickstart roots do not expose it, so with the default there is no backup container and `backup_storage_account_name` / `backup_container_uri` are null. Step 2 and "Pulling a bundle" apply only to a module call that sets it `true`. |
 | `backup_storage_account_name` | `null` | Point at an existing account instead of the module-named one. |
 | `backup_storage_replication` | `"ZRS"` | Zone-redundant within the region. `GRS` adds a cross-region replica — check data-residency commitments first. |
 | `backup_immutability_days` | `30` | Unlocked policy, so operators can extend. |
 | `backup_blob_soft_delete_days` | `30` | Blob + container soft delete. |
 | `backup_blob_noncurrent_expiration_days` | `365` | Noncurrent version expiry. |
-| `enable_pre_patch_run_command` | `true` | Installs `RunPrePatchBackup`. Currently ⛔ — see Step 2. |
+| `enable_pre_patch_run_command` | `false` | Installs `RunPrePatchBackup` only when set `true` in a later apply (it executes on create, so not on the first apply). Not exposed by the `quickstart/azure-ha` root. |
 | `enable_post_patch_run_command` | `true` | Installs `RunPostPatchVerify` on each VM. Currently ⛔ — see Step 5. |
 | `schema_version_endpoint_path` | `/api/instance/schema-version` | Exported via the `schema_version_endpoint` output. |
 | `db_backup_retention_days` | `14` | Flexible Server automated-backup retention (7–35). Ignored when `db_mode = "external"`. |

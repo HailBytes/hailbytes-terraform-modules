@@ -185,6 +185,10 @@ case "$VM_SKU" in
         quota_family="Standard BS Family"
         ;;
     *)
+        # M-series: the family letter is already the 'M', so the memory suffix 'm'
+        # in Standard_M64ms must not be repeated. M64ms draws standardMSFamily, and
+        # composing it literally gave standardMMSFamily, which no region offers.
+        if [ "$sku_head" = "M" ]; then sku_tail="${sku_tail#m}"; fi
         quota_key="standard$(printf '%s%s%s' \
             "$sku_head" \
             "$(printf '%s' "$sku_tail" | tr '[:lower:]' '[:upper:]')" \
@@ -331,19 +335,21 @@ terms_state="$(az vm image terms show --publisher "$PUBLISHER" --offer "$OFFER" 
 
 if [ "$terms_state" = "true" ]; then
     echo "  terms already accepted"
-elif [ -z "$terms_state" ]; then
-    echo "  could not read terms state."
-    echo "  Most often this means the subscription has no entitlement to the"
-    echo "  offer yet. Subscribe to the listing first:"
-    echo "    https://marketplace.microsoft.com/en-us/product/virtual-machines/${PUBLISHER}.${OFFER}"
 elif [ "$ACCEPT_TERMS" = "1" ]; then
-    echo "  terms not accepted; accepting now (--accept-terms was passed)"
+    # Also taken when the read came back empty: --accept-terms must not be
+    # skipped just because the state could not be read.
+    echo "  terms state: ${terms_state:-could not be read}; accepting now (--accept-terms was passed)"
     if az vm image terms accept --publisher "$PUBLISHER" --offer "$OFFER" --plan "$SKU" >/dev/null 2>&1; then
         echo "  accepted"
     else
         echo "  FAILED to accept terms. A subscription Owner may need to do this." >&2
         problem "The Marketplace terms are not accepted, and this identity could not accept them. Ask a subscription Owner to run this script with --accept-terms."
     fi
+elif [ -z "$terms_state" ]; then
+    echo "  could not read terms state."
+    echo "  Most often this means the subscription has no entitlement to the"
+    echo "  offer yet. Subscribe to the listing first:"
+    echo "    https://marketplace.microsoft.com/en-us/product/virtual-machines/${PUBLISHER}.${OFFER}"
 else
     echo "  terms NOT accepted."
     echo "  The Terraform module can accept them during apply"
@@ -498,6 +504,7 @@ if [ -z "$current" ] || [ -z "$limit" ]; then
         echo "  Could not read quota for ${LOCATION}: the usage list came back"
         echo "  empty. That is a permissions or connectivity problem, not a"
         echo "  quota of zero -- it needs Reader on the subscription."
+        problem "Could not read the vCPU quota for ${quota_family} in ${LOCATION}. Check it by hand before deploying."
     elif [ "${quota_count:-0}" -lt 10 ]; then
         # Every real region answers with dozens of Family rows. Far fewer means
         # the response was partial, and concluding "this family is not offered
@@ -506,6 +513,7 @@ if [ -z "$current" ] || [ -z "$limit" ]; then
         echo "  with only ${quota_count} families, which is too few to be a"
         echo "  complete answer. Treat this as a failed read, not a missing"
         echo "  family, and re-run before believing it."
+        problem "Could not read the vCPU quota for ${quota_family} in ${LOCATION}. Check it by hand before deploying."
     elif ! printf '%s\n' "$quota_names" | grep -qxF "$quota_key"; then
         echo "  ${quota_family} is not offered in ${LOCATION}."
         echo "  ${quota_count} other families are. This is a real answer, not a"
@@ -515,6 +523,7 @@ if [ -z "$current" ] || [ -z "$limit" ]; then
     else
         echo "  ${quota_family} is listed in ${LOCATION}, but its numbers did not"
         echo "  parse. Treat this as unknown, not as sufficient."
+        problem "Could not read the vCPU quota for ${quota_family} in ${LOCATION}. Check it by hand before deploying."
     fi
     echo "  Check it by hand:"
     echo "    az vm list-usage --location ${LOCATION} -o table | grep -i '${quota_family}'"

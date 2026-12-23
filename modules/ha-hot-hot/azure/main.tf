@@ -665,6 +665,18 @@ resource "azurerm_network_security_group" "lb" {
   tags                = local.common_tags
 }
 
+# 0.0.0.0/0 in allowed_cidrs opens the admin listener to the whole internet.
+# This tier has no allow_internet_ingress gate (single-vm does), so the entry
+# is applied as given. Filtering it here would strip the only ingress of an
+# existing wide-open deployment on its next apply, so this check warns and
+# never blocks. See SECURITY-DEFAULTS.md and issue #68.
+check "admin_console_not_internet_open" {
+  assert {
+    condition     = !contains(var.allowed_cidrs, "0.0.0.0/0")
+    error_message = "allowed_cidrs contains \"0.0.0.0/0\", so the admin console is reachable from the whole internet. This tier has no allow_internet_ingress gate and applies the entry as given. If that is intended, ignore this warning. Otherwise replace it with your own range, for example [\"203.0.113.10/32\"]."
+  }
+}
+
 resource "azurerm_network_security_rule" "lb_https_in" {
   for_each = { for i, c in var.allowed_cidrs : tostring(i) => c }
 
@@ -693,6 +705,25 @@ resource "azurerm_network_security_rule" "lb_phish_in" {
   protocol                    = "Tcp"
   source_port_range           = "*"
   destination_port_range      = tostring(local.phish_port)
+  source_address_prefix       = each.value
+  destination_address_prefix  = "*"
+  resource_group_name         = var.resource_group_name
+  network_security_group_name = azurerm_network_security_group.lb.name
+}
+
+# Shared VM/LB subnet, non-443 admin port (SAT: 3333). The LB rule 443 ->
+# admin_port reaches the subnet NSG with destination admin_port, so the lb NSG
+# must admit it. vm_admin_in below covers the separate-subnet case only.
+resource "azurerm_network_security_rule" "lb_admin_in" {
+  for_each = !local.separate_vm_subnet && local.admin_port != 443 ? { for i, c in var.allowed_cidrs : tostring(i) => c } : {}
+
+  name                        = "allow-admin-${each.key}"
+  priority                    = 300 + tonumber(each.key)
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = tostring(local.admin_port)
   source_address_prefix       = each.value
   destination_address_prefix  = "*"
   resource_group_name         = var.resource_group_name
@@ -1595,6 +1626,23 @@ resource "azurerm_postgresql_flexible_server_database" "main" {
 
 # Self-managed Postgres on a Linux VM (var.db_mode = "vm")
 
+# The DB VM's own identity, Key Vault Secrets User only. Named "-db-id", not
+# "-vm-id": the app VMs' shared identity is "-vm-id" and carries backup access.
+resource "azurerm_user_assigned_identity" "db_vm" {
+  count               = local.use_vm_db ? 1 : 0
+  name                = "${local.name_prefix}-db-id"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  tags                = local.common_tags
+}
+
+resource "azurerm_role_assignment" "db_vm_identity_kv_secrets_user" {
+  count                = local.use_vm_db ? 1 : 0
+  scope                = azurerm_key_vault.main.id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.db_vm[0].principal_id
+}
+
 resource "azurerm_network_security_group" "db_vm" {
   count               = local.use_vm_db ? 1 : 0
   name                = "${local.name_prefix}-db-vm-nsg"
@@ -1677,8 +1725,13 @@ resource "azurerm_linux_virtual_machine" "db_vm" {
     public_key = var.ssh_public_key
   }
 
+  # A dedicated identity, not a system-assigned one and not the app VMs' shared
+  # identity. Its only grant is Key Vault Secrets User (db_vm_identity_kv_secrets_user),
+  # created before this VM boots, so cloud-init's token request finds it. The
+  # shared identity also carries Storage Blob Data Contributor, which the DB VM must not get.
   identity {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.db_vm[0].id]
   }
 
   os_disk {
@@ -1712,8 +1765,13 @@ resource "azurerm_linux_virtual_machine" "db_vm" {
         content: |
           #!/bin/bash
           set -euo pipefail
+          # The one whole disk with no partitions and no child devices: the OS disk
+          # and any temp disk carry partitions. lsblk -p already prints /dev/... paths.
           for _ in $(seq 1 60); do
-            DEV=$(lsblk -nrpo NAME,TYPE,MOUNTPOINT | awk '$2=="disk" && $3=="" {print "/dev/"$1; exit}')
+            DEV=""
+            for d in $(lsblk -dnrpo NAME,TYPE | awk '$2=="disk" {print $1}'); do
+              if [ "$(lsblk -nrpo NAME "$d" | wc -l)" -eq 1 ]; then DEV=$d; break; fi
+            done
             if [ -n "$DEV" ]; then break; fi
             sleep 2
           done
@@ -1721,7 +1779,7 @@ resource "azurerm_linux_virtual_machine" "db_vm" {
           if ! blkid "$DEV" >/dev/null 2>&1; then mkfs.xfs "$DEV"; fi
           mkdir -p /var/lib/postgresql/16/main
           UUID=$(blkid -s UUID -o value "$DEV")
-          grep -q "$$UUID" /etc/fstab || echo "UUID=$$UUID /var/lib/postgresql/16/main xfs defaults,nofail 0 2" >> /etc/fstab
+          grep -q "$UUID" /etc/fstab || echo "UUID=$UUID /var/lib/postgresql/16/main xfs defaults,nofail 0 2" >> /etc/fstab
           mountpoint -q /var/lib/postgresql/16/main || mount /var/lib/postgresql/16/main
           chown -R postgres:postgres /var/lib/postgresql
 
@@ -1740,15 +1798,19 @@ resource "azurerm_linux_virtual_machine" "db_vm" {
           systemctl start postgresql
 
           # Pull DB password from Key Vault via the VM's managed identity.
-          curl -sS -H Metadata:true -m 5 "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://vault.azure.net" \
+          curl -sSf -H Metadata:true -m 5 "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://vault.azure.net" \
             | jq -r .access_token > /tmp/aad.token
-          PW=$(curl -sS -H "Authorization: Bearer $(cat /tmp/aad.token)" \
+          PW=$(curl -sSf -H "Authorization: Bearer $(cat /tmp/aad.token)" \
             "${azurerm_key_vault.main.vault_uri}secrets/hailbytes-db-password?api-version=7.4" \
             | jq -r .value)
           shred -u /tmp/aad.token
+          if [ -z "$PW" ] || [ "$PW" = "null" ]; then
+            echo "ERROR: could not read hailbytes-db-password from Key Vault" >&2
+            exit 1
+          fi
           sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='hailbytes'" | grep -q 1 \
-            || sudo -u postgres psql -c "CREATE USER hailbytes WITH PASSWORD '$$PW';"
-          sudo -u postgres psql -c "ALTER USER hailbytes WITH PASSWORD '$$PW';"
+            || sudo -u postgres psql -c "CREATE USER hailbytes WITH PASSWORD '$PW';"
+          sudo -u postgres psql -c "ALTER USER hailbytes WITH PASSWORD '$PW';"
           sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='hailbytes'" | grep -q 1 \
             || sudo -u postgres psql -c "CREATE DATABASE hailbytes OWNER hailbytes;"
     runcmd:
@@ -1766,7 +1828,10 @@ resource "azurerm_linux_virtual_machine" "db_vm" {
     ignore_changes = [source_image_reference, custom_data]
   }
 
-  depends_on = [azurerm_role_assignment.des_kv_crypto_user]
+  depends_on = [
+    azurerm_role_assignment.des_kv_crypto_user,
+    azurerm_role_assignment.db_vm_identity_kv_secrets_user,
+  ]
 }
 
 resource "azurerm_virtual_machine_data_disk_attachment" "db_data" {
@@ -1775,13 +1840,6 @@ resource "azurerm_virtual_machine_data_disk_attachment" "db_data" {
   virtual_machine_id = azurerm_linux_virtual_machine.db_vm[0].id
   lun                = 0
   caching            = "ReadWrite"
-}
-
-resource "azurerm_role_assignment" "db_vm_kv_reader" {
-  count                = local.use_vm_db ? 1 : 0
-  scope                = azurerm_key_vault.main.id
-  role_definition_name = "Key Vault Secrets User"
-  principal_id         = azurerm_linux_virtual_machine.db_vm[0].identity[0].principal_id
 }
 
 # ----- Backup Storage Account + immutable container -----

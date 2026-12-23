@@ -10,7 +10,11 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 
 fail=0
-[ $# -gt 0 ] || set -- $(ls -d */tests | grep -v '^tests' | sed 's#/tests##')
+if [ $# -eq 0 ]; then
+  roots=()
+  for t in */tests; do roots+=("${t%/tests}"); done
+  set -- "${roots[@]}"
+fi
 for root in "$@"; do
   if out="$(cd "$root" && terraform init -backend=false -input=false -no-color 2>&1 && terraform test -no-color 2>&1)"; then
     printf '  ok   %s\n' "$root"
