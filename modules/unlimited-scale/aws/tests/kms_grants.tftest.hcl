@@ -10,6 +10,22 @@ mock_provider "aws" {
   mock_data "aws_region" {
     defaults = { name = "us-east-1", id = "us-east-1" }
   }
+
+  mock_resource "aws_launch_template" {
+    defaults = { id = "lt-00000000000000000" }
+  }
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/mock-role" }
+  }
+  mock_resource "aws_sns_topic" {
+    defaults = { arn = "arn:aws:sns:us-east-1:123456789012:mock-topic" }
+  }
+  mock_resource "aws_lb" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/mock/0000000000000000" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/mock/0000000000000000" }
+  }
 }
 
 variables {
@@ -25,12 +41,11 @@ variables {
 }
 
 run "cmk_policy_and_grants_default_on" {
-  command = plan
+  command = apply
 
   # The Auto Scaling role exists in this run, so the grant to it is expected.
   override_data {
-    override_during = plan
-    target          = data.aws_iam_roles.autoscaling_slr[0]
+    target = data.aws_iam_roles.autoscaling_slr[0]
     values = {
       arns  = ["arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"]
       names = ["AWSServiceRoleForAutoScaling"]
@@ -38,32 +53,27 @@ run "cmk_policy_and_grants_default_on" {
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_kms_key.main[0]
+    target = aws_kms_key.main[0]
     values = {
       arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
       key_id = "00000000-0000-0000-0000-000000000000"
     }
   }
   override_resource {
-    override_during = plan
-    target          = aws_cloudwatch_log_group.flow_logs[0]
-    values          = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
+    target = aws_cloudwatch_log_group.flow_logs[0]
+    values = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.db
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:db-AbCdEf" }
+    target = aws_secretsmanager_secret.db
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:db-AbCdEf" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.asm_cluster_key[0]
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ck-AbCdEf" }
+    target = aws_secretsmanager_secret.asm_cluster_key[0]
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ck-AbCdEf" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.admin_initial_password[0]
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:pw-AbCdEf" }
+    target = aws_secretsmanager_secret.admin_initial_password[0]
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:pw-AbCdEf" }
   }
 
   assert {
@@ -101,11 +111,10 @@ run "cmk_policy_and_grants_default_on" {
 # must still be valid (KMS requires named principals to exist), so the grant is
 # left out and the rest of the policy is unchanged.
 run "asg_role_absent_key_policy_still_valid" {
-  command = plan
+  command = apply
 
   override_data {
-    override_during = plan
-    target          = data.aws_iam_roles.autoscaling_slr[0]
+    target = data.aws_iam_roles.autoscaling_slr[0]
     values = {
       arns  = []
       names = []
@@ -113,9 +122,8 @@ run "asg_role_absent_key_policy_still_valid" {
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_cloudwatch_log_group.flow_logs[0]
-    values          = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
+    target = aws_cloudwatch_log_group.flow_logs[0]
+    values = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
   }
 
   assert {
@@ -131,11 +139,10 @@ run "asg_role_absent_key_policy_still_valid" {
 
 # Once the role exists, its ARN (exact, not a wildcard) gets both statements.
 run "asg_role_present_principal_is_exact_arn" {
-  command = plan
+  command = apply
 
   override_data {
-    override_during = plan
-    target          = data.aws_iam_roles.autoscaling_slr[0]
+    target = data.aws_iam_roles.autoscaling_slr[0]
     values = {
       arns  = ["arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"]
       names = ["AWSServiceRoleForAutoScaling"]
@@ -143,9 +150,8 @@ run "asg_role_present_principal_is_exact_arn" {
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_cloudwatch_log_group.flow_logs[0]
-    values          = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
+    target = aws_cloudwatch_log_group.flow_logs[0]
+    values = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
   }
 
   assert {

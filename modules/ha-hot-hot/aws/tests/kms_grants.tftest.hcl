@@ -10,6 +10,19 @@ mock_provider "aws" {
   mock_data "aws_region" {
     defaults = { name = "us-east-1", id = "us-east-1" }
   }
+
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/mock-role" }
+  }
+  mock_resource "aws_sns_topic" {
+    defaults = { arn = "arn:aws:sns:us-east-1:123456789012:mock-topic" }
+  }
+  mock_resource "aws_lb" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/mock/0000000000000000" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/mock/0000000000000000" }
+  }
 }
 
 variables {
@@ -25,44 +38,49 @@ variables {
 }
 
 run "cmk_policy_and_grants" {
-  command = plan
+  command = apply
+
+  # Only what the assertions read. Terraform 1.9 cannot apply the VMs here: the
+  # key ARN is unknown inside their ebs_block_device set until apply.
+  plan_options {
+    target = [
+      aws_iam_role_policy.backup_put,
+      aws_iam_role_policy.flow_logs,
+      aws_iam_role_policy.secrets,
+      aws_kms_key.main,
+    ]
+  }
 
   variables {
     enable_customer_managed_key = true
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_kms_key.main[0]
+    target = aws_kms_key.main[0]
     values = {
       arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
       key_id = "00000000-0000-0000-0000-000000000000"
     }
   }
   override_resource {
-    override_during = plan
-    target          = aws_cloudwatch_log_group.flow_logs[0]
-    values          = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
+    target = aws_cloudwatch_log_group.flow_logs[0]
+    values = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.db
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:db-AbCdEf" }
+    target = aws_secretsmanager_secret.db
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:db-AbCdEf" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.session_keys
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sk-AbCdEf" }
+    target = aws_secretsmanager_secret.session_keys
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sk-AbCdEf" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.admin_initial_password
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:pw-AbCdEf" }
+    target = aws_secretsmanager_secret.admin_initial_password
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:pw-AbCdEf" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.asm_cluster_key[0]
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ck-AbCdEf" }
+    target = aws_secretsmanager_secret.asm_cluster_key[0]
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ck-AbCdEf" }
   }
 
   assert {
@@ -97,27 +115,23 @@ run "cmk_policy_and_grants" {
 }
 
 run "cmk_off_adds_no_grants" {
-  command = plan
+  command = apply
 
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.db
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:db-AbCdEf" }
+    target = aws_secretsmanager_secret.db
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:db-AbCdEf" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.session_keys
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sk-AbCdEf" }
+    target = aws_secretsmanager_secret.session_keys
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sk-AbCdEf" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.admin_initial_password
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:pw-AbCdEf" }
+    target = aws_secretsmanager_secret.admin_initial_password
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:pw-AbCdEf" }
   }
   override_resource {
-    override_during = plan
-    target          = aws_secretsmanager_secret.asm_cluster_key[0]
-    values          = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ck-AbCdEf" }
+    target = aws_secretsmanager_secret.asm_cluster_key[0]
+    values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ck-AbCdEf" }
   }
 
   assert {
@@ -127,7 +141,7 @@ run "cmk_off_adds_no_grants" {
 }
 
 run "alb_access_logs_bucket_is_sse_s3_even_with_cmk" {
-  command = plan
+  command = apply
 
   variables {
     enable_customer_managed_key = true
@@ -135,8 +149,7 @@ run "alb_access_logs_bucket_is_sse_s3_even_with_cmk" {
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_kms_key.main[0]
+    target = aws_kms_key.main[0]
     values = {
       arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
       key_id = "00000000-0000-0000-0000-000000000000"

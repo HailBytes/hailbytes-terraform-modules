@@ -1,7 +1,7 @@
 # Customer-managed KMS grants (single-vm). The key policy must keep root
 # administration and name the CloudWatch Logs principal; the backup uploader and
 # the flow-log role must get the kms actions S3 and CloudWatch Logs need.
-# Plan-only with a mocked identity; computed ARNs are overridden to known values.
+# Mocked apply; computed ARNs are overridden to known values (CI runs Terraform 1.9).
 
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -9,6 +9,19 @@ mock_provider "aws" {
   }
   mock_data "aws_region" {
     defaults = { name = "us-east-1", id = "us-east-1" }
+  }
+
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/mock-role" }
+  }
+  mock_resource "aws_sns_topic" {
+    defaults = { arn = "arn:aws:sns:us-east-1:123456789012:mock-topic" }
+  }
+  mock_resource "aws_lb" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/mock/0000000000000000" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/mock/0000000000000000" }
   }
 }
 
@@ -22,15 +35,14 @@ variables {
 }
 
 run "cmk_key_policy_keeps_root_and_grants_logs" {
-  command = plan
+  command = apply
 
   variables {
     enable_customer_managed_key = true
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_kms_key.ebs[0]
+    target = aws_kms_key.ebs[0]
     values = {
       arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
       key_id = "00000000-0000-0000-0000-000000000000"
@@ -38,9 +50,8 @@ run "cmk_key_policy_keeps_root_and_grants_logs" {
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_cloudwatch_log_group.flow_logs[0]
-    values          = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
+    target = aws_cloudwatch_log_group.flow_logs[0]
+    values = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
   }
 
   assert {
@@ -60,12 +71,11 @@ run "cmk_key_policy_keeps_root_and_grants_logs" {
 }
 
 run "cmk_disabled_adds_no_kms_grants" {
-  command = plan
+  command = apply
 
   override_resource {
-    override_during = plan
-    target          = aws_cloudwatch_log_group.flow_logs[0]
-    values          = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
+    target = aws_cloudwatch_log_group.flow_logs[0]
+    values = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
   }
 
   assert {
@@ -80,15 +90,14 @@ run "cmk_disabled_adds_no_kms_grants" {
 }
 
 run "cmk_enabled_grants_flow_log_role_kms_for_logs" {
-  command = plan
+  command = apply
 
   variables {
     enable_customer_managed_key = true
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_kms_key.ebs[0]
+    target = aws_kms_key.ebs[0]
     values = {
       arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
       key_id = "00000000-0000-0000-0000-000000000000"
@@ -96,9 +105,8 @@ run "cmk_enabled_grants_flow_log_role_kms_for_logs" {
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_cloudwatch_log_group.flow_logs[0]
-    values          = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
+    target = aws_cloudwatch_log_group.flow_logs[0]
+    values = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/vpc-flow-logs/mock:*" }
   }
 
   assert {
@@ -108,15 +116,14 @@ run "cmk_enabled_grants_flow_log_role_kms_for_logs" {
 }
 
 run "cmk_enabled_grants_backup_upload_kms" {
-  command = plan
+  command = apply
 
   variables {
     enable_customer_managed_key = true
   }
 
   override_resource {
-    override_during = plan
-    target          = aws_kms_key.ebs[0]
+    target = aws_kms_key.ebs[0]
     values = {
       arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
       key_id = "00000000-0000-0000-0000-000000000000"
