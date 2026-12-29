@@ -347,8 +347,16 @@ audit_protection() {
         done <<< "$pips"
     fi
 
-    local sa
-    sa="$(az_ storage account list -g "$rg" --query "[].name" -o tsv | tr '\n' ' ')"
+    local sa sa_rc
+    sa="$(az_ storage account list -g "$rg" --query "[].name" -o tsv)"; sa_rc=$?
+    # Same rule as the public-IP list above: a failed list is not "no storage
+    # accounts", and the state and backup check must not pass silently.
+    if [ "$sa_rc" -ne 0 ]; then
+        warn "could not list storage accounts in ${rg}, so the state and backup check did not run"
+        note "Check az login and read rights. Terraform state or backups may be in this group."
+        risky=1
+    fi
+    sa="$(printf '%s' "$sa" | tr '\n' ' ')"
     [ -n "${sa// /}" ] && {
         warn "holds storage account(s): ${sa% }"
         note "If one of these holds terraform state or backups, deleting loses it."

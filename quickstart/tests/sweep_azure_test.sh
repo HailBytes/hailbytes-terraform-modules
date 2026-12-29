@@ -116,7 +116,8 @@ az() {
         *"public-ip list"*"length(@)"*) printf '%b' "${MOCK_PIPS-}" | grep -c . ;;
         *"public-ip list"*"[].[ipAddress,name,ipConfiguration.id]"*) printf '%b' "${MOCK_PIPS-}" ;;
         *"storage account list"*"[].id"*) printf '%b' "${MOCK_STORAGE_IDS-}" ;;
-        *"storage account list"*)       printf '%b' "${MOCK_STORAGE-}" ;;
+        *"storage account list"*)       [ "${MOCK_STORAGE_FAIL:-0}" = "1" ] && return 1
+                                        printf '%b' "${MOCK_STORAGE-}" ;;
         *"network lb list"*)            printf '%b' "${MOCK_LBS-}" ;;
         *"network lb address-pool list"*) printf '%b' "${MOCK_POOLS-}" ;;
         *"network lb probe list"*)      printf '%b' "${MOCK_PROBES-}" ;;
@@ -190,6 +191,12 @@ has "no terminal refuses the delete"         "Refusing to delete without a termi
 
 o="$(MOCK_RG_COUNT=3 MOCK_STORAGE='hbteststate\n' bash "$SWEEP" delete hbtest-rg-01 2>&1)"
 has "a storage account is reported"          "holds storage account(s): hbteststate" "$o"
+
+# A failed storage listing must not read as "no storage account here": the
+# state and backup warning cannot be shown, so the audit has to say so.
+o="$(MOCK_RG_COUNT=3 MOCK_STORAGE_FAIL=1 bash "$SWEEP" delete hbtest-rg-01 2>&1)"
+has "a failed storage list is reported"      "could not list storage accounts" "$o"
+has "and the audit still asks before delete" "Proceed only if you understand" "$o"
 
 # The one BLOCKING guard: a live hostname resolving into the group.
 #
