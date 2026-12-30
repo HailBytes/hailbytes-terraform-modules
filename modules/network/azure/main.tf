@@ -228,7 +228,7 @@ resource "azurerm_subnet_nat_gateway_association" "workload" {
 resource "azurerm_storage_account" "flow_logs" {
   count = var.enable_flow_logs ? 1 : 0
 
-  name                            = substr(replace("${var.name_prefix}flowlogs", "-", ""), 0, 24)
+  name                            = substr(lower(replace("${var.name_prefix}flowlogs", "/[^0-9A-Za-z]/", "")), 0, 24)
   resource_group_name             = var.resource_group_name
   location                        = var.location
   account_tier                    = "Standard"
