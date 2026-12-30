@@ -14,6 +14,7 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 
+- **Azure: an upper-case or underscored `name_prefix` / `environment` no longer produces an invalid backup or flow-log storage account name.** The derived name now keeps only lower-case letters and digits. Names that already deploy are unchanged.
 - **AWS tiers: short retention settings no longer fail at apply.** The ALB log and backup lifecycle rules kept a fixed 30/90-day storage transition even when the retention variable was shorter, which S3 rejects. A transition is now left out when retention does not reach past it. Defaults and longer values render the same rules as before.
 
 - **AWS HA and autoscale, and Azure autoscale: the boot payload now carries the database host, user and name** that the SAT image requires before it writes its database settings.

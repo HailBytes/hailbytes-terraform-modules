@@ -1846,7 +1846,7 @@ resource "azurerm_virtual_machine_data_disk_attachment" "db_data" {
 
 resource "azurerm_storage_account" "backup" {
   count                           = local.create_backup_storage ? 1 : 0
-  name                            = coalesce(var.backup_storage_account_name, substr(replace("${local.name_prefix}backup", "-", ""), 0, 24))
+  name                            = coalesce(var.backup_storage_account_name, substr(lower(replace("${local.name_prefix}backup", "/[^0-9A-Za-z]/", "")), 0, 24))
   resource_group_name             = var.resource_group_name
   public_network_access_enabled   = false
   allow_nested_items_to_be_public = false
