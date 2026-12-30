@@ -1425,14 +1425,15 @@ resource "aws_s3_bucket_lifecycle_configuration" "backup" {
       storage_class = "DEEP_ARCHIVE"
     }
 
-    noncurrent_version_transition {
-      noncurrent_days = 30
-      storage_class   = "STANDARD_IA"
-    }
-
-    noncurrent_version_transition {
-      noncurrent_days = 90
-      storage_class   = "DEEP_ARCHIVE"
+    # S3 rejects a noncurrent transition that is not earlier than the noncurrent
+    # expiration. Drop any transition that retention has overtaken; the default
+    # (365) renders the same two transitions as before.
+    dynamic "noncurrent_version_transition" {
+      for_each = [for t in [{ days = 30, class = "STANDARD_IA" }, { days = 90, class = "DEEP_ARCHIVE" }] : t if t.days < var.backup_noncurrent_version_expiration_days]
+      content {
+        noncurrent_days = noncurrent_version_transition.value.days
+        storage_class   = noncurrent_version_transition.value.class
+      }
     }
 
     noncurrent_version_expiration {
@@ -1644,9 +1645,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
     filter {
       prefix = "alb/"
     }
-    transition {
-      days          = 30
-      storage_class = "STANDARD_IA"
+    # S3 rejects a transition that is not earlier than the expiration. Drop the
+    # IA transition once retention has overtaken it; the default (365) renders as before.
+    dynamic "transition" {
+      for_each = var.alb_access_log_retention_days > 30 ? [1] : []
+      content {
+        days          = 30
+        storage_class = "STANDARD_IA"
+      }
     }
     expiration {
       days = var.alb_access_log_retention_days

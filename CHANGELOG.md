@@ -14,6 +14,8 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 
+- **AWS tiers: short retention settings no longer fail at apply.** The ALB log and backup lifecycle rules kept a fixed 30/90-day storage transition even when the retention variable was shorter, which S3 rejects. A transition is now left out when retention does not reach past it. Defaults and longer values render the same rules as before.
+
 - **AWS HA and autoscale, and Azure autoscale: the boot payload now carries the database host, user and name** that the SAT image requires before it writes its database settings.
 - **Database VM first boot (AWS and Azure HA) failed** on `$$` escaping and on data-disk device resolution. On Azure the database VM now uses its own identity, granted `Key Vault Secrets User` before it boots.
 - **AWS with a customer-managed key:** the key policy and instance roles now grant what CloudWatch Logs, alarms, Auto Scaling, Secrets Manager and backups need. The HA load balancer log bucket uses SSE-S3, the only option ELB supports.
