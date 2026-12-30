@@ -575,6 +575,12 @@ resource "azurerm_linux_virtual_machine_scale_set" "main" {
         asm_cluster_key_secret_name = azurerm_key_vault_secret.asm_cluster_key[0].name
         admin_password_secret_name  = azurerm_key_vault_secret.admin_initial_password[0].name
       } : {},
+      # SAT only, and only when set, so the payload of a deployment that does
+      # not ask is unchanged. Comma-joined; bootstrap writes it verbatim to
+      # HAILBYTES_SAT_ADMIN_TRUSTED_PROXIES.
+      var.product == "sat" && length(var.admin_trusted_proxies) > 0 ? {
+        admin_trusted_proxies = join(",", var.admin_trusted_proxies)
+      } : {},
     )
   }))
 

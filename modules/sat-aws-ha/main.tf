@@ -29,6 +29,7 @@ module "this" {
   enable_management_access    = var.enable_management_access
   marketplace_product_code    = var.marketplace_product_code
   enable_http_redirect        = var.enable_http_redirect
+  admin_trusted_proxies       = var.admin_trusted_proxies
 
   # Patching and migration safety
   db_mode                                   = var.db_mode

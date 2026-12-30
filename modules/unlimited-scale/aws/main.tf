@@ -892,6 +892,12 @@ resource "aws_launch_template" "main" {
         asm_cluster_key_secret_arn = aws_secretsmanager_secret.asm_cluster_key[0].arn
         admin_password_secret_arn  = aws_secretsmanager_secret.admin_initial_password[0].arn
       } : {},
+      # SAT only, and only when set, so the payload of a deployment that does
+      # not ask is unchanged. Comma-joined; bootstrap writes it verbatim to
+      # HAILBYTES_SAT_ADMIN_TRUSTED_PROXIES.
+      var.product == "sat" && length(var.admin_trusted_proxies) > 0 ? {
+        admin_trusted_proxies = join(",", var.admin_trusted_proxies)
+      } : {},
     )
   }))
 

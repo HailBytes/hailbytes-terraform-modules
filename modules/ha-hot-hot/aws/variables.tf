@@ -492,3 +492,13 @@ variable "health_check_path" {
   type        = string
   default     = null
 }
+
+variable "admin_trusted_proxies" {
+  description = "Addresses or CIDR ranges of the proxies in front of the SAT admin console. Sent in the boot payload as HAILBYTES_SAT_ADMIN_TRUSTED_PROXIES, so the console takes a client address from X-Forwarded-For only for a request whose TCP peer is in this list. That address is what IP allowlists on API tokens and SCIM are checked against. Ignored when product is \"asm\"; left out of the payload when empty. Admin traffic reaches the console through the Application Load Balancer, which runs in public_subnet_ids and appends the client address to X-Forwarded-For. The console therefore sees the ALB's own addresses as the peer, so list the CIDR ranges of public_subnet_ids. Leave empty if no API token or SCIM client uses an IP allowlist. The VMs ignore user_data changes (ignore_changes), so the value reaches an existing VM only when that VM is replaced. Requires a SAT image release that reads HAILBYTES_SAT_ADMIN_TRUSTED_PROXIES; older images ignore it."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for p in var.admin_trusted_proxies : can(cidrhost(p, 0)) || can(cidrhost("${p}/${length(regexall(":", p)) > 0 ? 128 : 32}", 0))])
+    error_message = "Every admin_trusted_proxies entry must be an IP address or a CIDR range, for example \"10.0.5.4\" or \"10.0.0.0/16\"."
+  }
+}

@@ -1208,6 +1208,12 @@ resource "azurerm_linux_virtual_machine" "vm" {
       var.shared_backend_certificate ? {
         backend_cert_secret_name = azurerm_key_vault_certificate.backend[0].name
       } : {},
+      # SAT only, and only when set, so the payload of a deployment that does
+      # not ask is unchanged. Comma-joined; bootstrap writes it verbatim to
+      # HAILBYTES_SAT_ADMIN_TRUSTED_PROXIES.
+      var.product == "sat" && length(var.admin_trusted_proxies) > 0 ? {
+        admin_trusted_proxies = join(",", var.admin_trusted_proxies)
+      } : {},
     )
   }))
 
