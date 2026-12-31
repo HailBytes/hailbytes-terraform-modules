@@ -113,7 +113,7 @@ for shared-session throughput in that range.
 
 ```hcl
 module "hailbytes_asm_scale" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/unlimited-scale/aws?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/unlimited-scale/aws?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   product             = "asm"
   environment         = "prod"

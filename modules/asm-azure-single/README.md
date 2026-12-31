@@ -10,7 +10,7 @@ This module is a thin wrapper around [`modules/single-vm/azure`](../single-vm/az
 
 ```hcl
 module "hailbytes_asm" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-azure-single?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-azure-single?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   # ... see modules/single-vm/azure/README.md for required and optional variables
 }

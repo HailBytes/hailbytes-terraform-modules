@@ -15,7 +15,7 @@ resource "azurerm_resource_group" "main" {
 }
 
 module "network" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/network/azure?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/network/azure?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   name_prefix         = "hailbytes-asm-prod"
   resource_group_name = azurerm_resource_group.main.name
@@ -23,7 +23,7 @@ module "network" {
 }
 
 module "hailbytes_asm_ha" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/ha-hot-hot/azure?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/ha-hot-hot/azure?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   product                = "asm"
   resource_group_name    = azurerm_resource_group.main.name

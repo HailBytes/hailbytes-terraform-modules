@@ -25,7 +25,7 @@ Opinionated VPC scaffolding for HailBytes workload modules. Three-tier subnet la
 
 ```hcl
 module "network" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/network/aws?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/network/aws?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   name_prefix = "hailbytes-asm-prod"
   vpc_cidr    = "10.20.0.0/16"
@@ -33,7 +33,7 @@ module "network" {
 }
 
 module "hailbytes_asm_scale" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/unlimited-scale/aws?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/unlimited-scale/aws?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   product             = "asm"
   vpc_id              = module.network.vpc_id
