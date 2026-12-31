@@ -96,7 +96,7 @@ output "redis_endpoint" {
 }
 
 output "redis_mode" {
-  description = "How Redis is wired: 'managed' (this module provisioned ElastiCache), 'override' (customer-supplied endpoint), or 'disabled' (HA is not actually safe)."
+  description = "How Redis is wired: 'managed' (this module provisioned ElastiCache), 'override' (customer-supplied endpoint), or 'disabled' (no cache; nodes share session keys through the module's secrets)."
   value       = local.provision_managed_redis ? "managed" : (var.redis_endpoint_override == null ? "disabled" : "override")
 }
 

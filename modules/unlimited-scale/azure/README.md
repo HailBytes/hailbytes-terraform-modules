@@ -14,7 +14,7 @@ flowchart TB
     LB --> VMSS[VM Scale Set<br/>min=3 max=20<br/>3 zones, zone-balanced<br/>autoscale on CPU]
     VMSS --> VMs[(Marketplace image instances)]
     VMs --> KV[(Key Vault<br/>DB password)]
-    VMs -->|TLS| RC[(Azure Cache for Redis<br/>Standard/Premium<br/>sessions + worker locks)]
+    VMs -->|TLS| RC[(Azure Cache for Redis<br/>Standard/Premium<br/>optional, not used by the images)]
     VMs -->|writes, TLS| DBP[(Postgres Flex Server<br/>ZoneRedundant HA)]
     VMs -->|reads, TLS| DBR1[(Read replica 1)]
     VMs -->|reads, TLS| DBR2[(Read replica 2)]
@@ -86,7 +86,7 @@ canonical AWS table lives in [`COST_SHAPES.md`](../../../COST_SHAPES.md).
 | 3× VMSS `Standard_D2s_v5` instances | 24/7 | $210 |
 | 3× Premium SSD OS disks | 64 GB | $30 |
 | Standard Load Balancer + 1 rule | | $25 |
-| Azure Cache for Redis (`Standard C1`) | shared session store | $55 |
+| Azure Cache for Redis (`Standard C1`) | optional, the images do not use it yet | $55 |
 | Postgres Flex `GP_Standard_D4ds_v5` ZoneRedundant | 256 GB | $600 |
 | 2× Postgres Flex read replicas | | $500 |
 | Postgres backups | 30d, geo-redundant | $40 |

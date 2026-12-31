@@ -21,6 +21,12 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 
+- **SAT autoscale (`sat-aws-autoscale`, `sat-azure-autoscale`): instances now share session keys, the key that encrypts stored credentials, and the initial admin password.** Each instance made its own, so a login did not carry from one instance to another, an SMTP password or SSO client secret saved through one could not be decrypted by another or by its replacement, and which admin password worked depended on which instance booted last. The modules now create the two secrets the HA tiers already use and pass their names at boot. ASM is unchanged.
+
+  **Upgrade impact (SAT autoscale only):** applying this rolls the instances. **Afterwards, re-enter the secrets saved in the console** (SMTP and IMAP passwords, SSO client secret, webhook and integration secrets) and have users re-enrol MFA, because what was encrypted under an instance's own key cannot be read with the shared one. Keep a local admin account without MFA, or be ready to reset MFA from the instance, before you apply.
+
+- **`enable_managed_redis` / `redis_endpoint_override`: the descriptions no longer say a cache is needed.** The HailBytes images do not connect to Redis today. No default changes; set `enable_managed_redis = false` to stop paying for one.
+
 - **Azure: an underscore or upper case in `name_prefix` / `environment` no longer fails the Key Vault, Key Vault key, Log Analytics workspace, PostgreSQL server, Redis or VM hostname names** (#135). The characters Azure refuses are replaced or lower-cased for those resources only. Names that already deploy are unchanged, so an existing deployment plans no rename.
 - **Azure: an upper-case or underscored `name_prefix` / `environment` no longer produces an invalid backup or flow-log storage account name.** The derived name now keeps only lower-case letters and digits. Names that already deploy are unchanged.
 - **AWS tiers: short retention settings no longer fail at apply.** The ALB log and backup lifecycle rules kept a fixed 30/90-day storage transition even when the retention variable was shorter, which S3 rejects. A transition is now left out when retention does not reach past it. Defaults and longer values render the same rules as before.

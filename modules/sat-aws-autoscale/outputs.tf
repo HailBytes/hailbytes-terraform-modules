@@ -117,7 +117,7 @@ output "redis_endpoint" {
 }
 
 output "redis_mode" {
-  description = "How Redis is wired: 'managed' (this module provisioned ElastiCache), 'override' (customer-supplied), or 'disabled' (horizontal scaling will not be session-safe)."
+  description = "How Redis is wired: 'managed' (this module provisioned ElastiCache), 'override' (customer-supplied), or 'disabled' (no cache; nodes share session keys through the module's secrets)."
   value       = module.this.redis_mode
   sensitive   = false
 }

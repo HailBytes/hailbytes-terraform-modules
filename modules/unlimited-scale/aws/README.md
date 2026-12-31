@@ -79,7 +79,7 @@ procurement-grade source, see [`COST_SHAPES.md`](../../../COST_SHAPES.md).
 | 3× EC2 `m6i.large` (ASG min) | 24/7 | $225 |
 | 3× EBS gp3 root | 50 GB | $12 |
 | Application Load Balancer + LCU | | $35 |
-| ElastiCache Redis Multi-AZ (`cache.t4g.small`) | shared session store | $50 |
+| ElastiCache Redis Multi-AZ (`cache.t4g.small`) | optional, the images do not use it yet | $50 |
 | RDS `db.r6g.large` Multi-AZ primary | 200 GB gp3 | $400 |
 | 2× RDS read replicas `db.r6g.large` | | $400 |
 | RDS backups | 30d retention | $40 |

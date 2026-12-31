@@ -102,35 +102,12 @@ locals {
   enable_application_gateway = var.enable_application_gateway
   endpoint_ip                = local.enable_application_gateway ? azurerm_public_ip.appgw[0].ip_address : azurerm_public_ip.lb.ip_address
 
-  # Shared session store. Still required ON THIS TIER, but for one of the two
-  # reasons this comment used to give, so read before copying it elsewhere.
+  # Shared session store. Not required: every instance reads the same secrets
+  # (session_keys below, the ASM cluster key), and the HailBytes images do not
+  # connect to this cache today. The default stays on so an upgrade does not
+  # destroy a cache someone already has.
   #
-  #   Worker-lock heartbeat: NO LONGER a reason. The lock is a DB-backed
-  #   `worker_locks` table in the app (hailbytes-sat migration
-  #   20260218000001), not a Redis heartbeat.
-  #
-  #   Session map: STILL a reason here, and only here. securecookie derives
-  #   cookie keys per process, so instances with independently generated keys
-  #   mint mutually undecryptable cookies -- a cookie from one instance is not
-  #   stale on another, it is unreadable, making every hop an unrecoverable
-  #   logout. ha-hot-hot/azure solves this WITHOUT Redis by minting one
-  #   session-keys secret and having both nodes read it (hailbytes-sat#907).
-  #   This tier never received that wiring: there is no
-  #   azurerm_key_vault_secret.session_keys here and custom_data below carries
-  #   no session_keys_secret_name, so Redis is currently the only shared store
-  #   holding sessions together across instances.
-  #
-  # So enable_managed_redis stays default-true here on purpose. Do not flip it
-  # to match ha-hot-hot: that would reintroduce #907 at VMSS scale, where it is
-  # worse, because there are more instances to be bounced between.
-  #
-  # The fix that makes Redis optional on this tier is to port the #907 wiring
-  # across (mint the secret, pass session_keys_secret_name, and the shared
-  # initial admin password from #908, which is also missing below). That is
-  # what removes both a 20-40 minute resource from the critical path and the
-  # Microsoft.Cache provider registration from the required permissions.
-  #
-  # Overridable meanwhile via var.redis_endpoint_override + var.enable_managed_redis.
+  # Overridable via var.redis_endpoint_override + var.enable_managed_redis.
   provision_managed_redis = var.enable_managed_redis && var.redis_endpoint_override == null
   effective_redis_host    = local.provision_managed_redis ? one(azurerm_redis_cache.main[*].hostname) : var.redis_endpoint_override
   effective_redis_port    = local.provision_managed_redis ? 6380 : var.redis_endpoint_override_port
@@ -228,7 +205,7 @@ resource "azurerm_key_vault_secret" "db" {
 }
 
 # The scale set's identity reads the secrets it is told about in custom_data
-# (the database password, and for ASM the cluster key and admin password).
+# (the database and admin passwords, the SAT session keys, the ASM cluster key).
 # Nothing granted it that, so an instance could be handed a secret name it had
 # no permission to read. One assignment covers every instance: they share the
 # scale set's system-assigned identity.
@@ -268,20 +245,17 @@ resource "azurerm_key_vault_secret" "asm_cluster_key" {
   depends_on = [azurerm_role_assignment.kv_writer]
 }
 
-# Shared initial admin password, ASM only. Without it each scale-set instance
-# would mint its own, and which one works would depend on which instance
-# created the account. The HA tier passes the same thing to both products;
-# here it is ASM-only so the SAT payload stays unchanged.
+# Shared initial admin password. Without it each scale-set instance would mint
+# its own, and which one works would depend on which instance created the
+# account.
 resource "random_password" "admin_initial" {
-  count   = var.product == "asm" ? 1 : 0
   length  = 24
   special = false # safe in an env file and a shell
 }
 
 resource "azurerm_key_vault_secret" "admin_initial_password" {
-  count           = var.product == "asm" ? 1 : 0
   name            = "hailbytes-admin-initial-password"
-  value           = random_password.admin_initial[0].result
+  value           = random_password.admin_initial.result
   key_vault_id    = azurerm_key_vault.main.id
   content_type    = "application/x-hailbytes-initial-admin-password"
   expiration_date = timeadd(timestamp(), "${var.db_secret_expiration_hours}h")
@@ -291,6 +265,47 @@ resource "azurerm_key_vault_secret" "admin_initial_password" {
   }
 
   depends_on = [azurerm_role_assignment.kv_writer]
+}
+
+# SAT session keys, shared by every instance (hailbytes-sat#907). The image
+# signs and encrypts session cookies with them and derives the key that
+# encrypts stored credentials from them. Without it each instance minted its
+# own: a login did not carry across instances, and an SMTP password saved
+# through one could not be decrypted by another.
+resource "random_id" "session_hash_key" {
+  count       = var.product == "sat" ? 1 : 0
+  byte_length = 64
+}
+
+resource "random_id" "session_enc_key" {
+  count       = var.product == "sat" ? 1 : 0
+  byte_length = 32
+}
+
+resource "azurerm_key_vault_secret" "session_keys" {
+  count           = var.product == "sat" ? 1 : 0
+  name            = "hailbytes-session-keys"
+  value           = "${random_id.session_hash_key[0].hex}:${random_id.session_enc_key[0].hex}"
+  key_vault_id    = azurerm_key_vault.main.id
+  content_type    = "application/x-hailbytes-session-keys"
+  expiration_date = timeadd(timestamp(), "${var.db_secret_expiration_hours}h")
+
+  lifecycle {
+    ignore_changes = [expiration_date]
+  }
+
+  depends_on = [azurerm_role_assignment.kv_writer]
+}
+
+# ASM deployments already have these at index 0.
+moved {
+  from = random_password.admin_initial[0]
+  to   = random_password.admin_initial
+}
+
+moved {
+  from = azurerm_key_vault_secret.admin_initial_password[0]
+  to   = azurerm_key_vault_secret.admin_initial_password
 }
 
 # 0.0.0.0/0 in allowed_cidrs opens the admin listener to the whole internet.
@@ -582,11 +597,15 @@ resource "azurerm_linux_virtual_machine_scale_set" "main" {
       # without db_user and db_name (cloud_tools/bootstrap.sh write_ha_env_file).
       db_name = azurerm_postgresql_flexible_server_database.main.name
       db_user = azurerm_postgresql_flexible_server.primary.administrator_login
+      # Every instance reads the same one.
+      admin_password_secret_name = azurerm_key_vault_secret.admin_initial_password.name
       },
       # ASM only, so SAT's payload keeps the ASM-only keys out of every SAT instance.
       var.product == "asm" ? {
         asm_cluster_key_secret_name = azurerm_key_vault_secret.asm_cluster_key[0].name
-        admin_password_secret_name  = azurerm_key_vault_secret.admin_initial_password[0].name
+      } : {},
+      var.product == "sat" ? {
+        session_keys_secret_name = azurerm_key_vault_secret.session_keys[0].name
       } : {},
       # SAT only, and only when set, so the payload of a deployment that does
       # not ask is unchanged. Comma-joined; bootstrap writes it verbatim to

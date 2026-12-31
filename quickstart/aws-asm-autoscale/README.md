@@ -9,7 +9,7 @@
 > After deploying, `curl -s https://<address>/api/ready` a few times: every
 > response should report the same `database_id`.
 
-An Auto Scaling group behind an Application Load Balancer, RDS PostgreSQL, ElastiCache for shared sessions, and the VPC around them. One shared instance for many clients, or one very large client. Every running instance meters, so `asg_max_size` caps the software bill.
+An Auto Scaling group behind an Application Load Balancer, RDS PostgreSQL, ElastiCache (on by default, unused by the images today), and the VPC around them. One shared instance for many clients, or one very large client. Every running instance meters, so `asg_max_size` caps the software bill.
 
 Everything deploys into **your** AWS account. No HailBytes access, no
 phone-home. Software billing runs through your AWS Marketplace subscription at

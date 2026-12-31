@@ -15,7 +15,7 @@ flowchart TB
     ALB --> VM2[(EC2 #2<br/>AZ-b<br/>Marketplace AMI)]
     VM1 --> SM[(Secrets Manager<br/>DB creds)]
     VM2 --> SM
-    VM1 -->|TLS| RDS[(ElastiCache Redis<br/>Multi-AZ replication group<br/>sessions + worker locks)]
+    VM1 -->|TLS| RDS[(ElastiCache Redis<br/>Multi-AZ replication group<br/>optional, not used by the images)]
     VM2 -->|TLS| RDS
     VM1 -->|TLS| DB[(RDS PostgreSQL<br/>Multi-AZ primary)]
     VM2 -->|TLS| DB

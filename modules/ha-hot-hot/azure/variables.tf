@@ -511,7 +511,7 @@ variable "enable_post_patch_run_command" {
 # accepted. The default is unchanged pending a product decision -- it is not
 # the obvious choice it looks like.
 variable "enable_managed_redis" {
-  description = "Provision an Azure Cache for Redis. NOT required for HA -- shared session keys make the default cookie store work across nodes (hailbytes-sat#907), so this is an optimisation, and at the default Standard SKU it is a single-zone one. Read the comment above before leaving it on. Defaults true, which means a default apply needs the Microsoft.Cache provider registered; set false to skip both."
+  description = "Provision an Azure Cache for Redis. Not needed for HA or scaling: every node reads the same secrets from the module, and the HailBytes images do not connect to Redis today, so a cache adds cost and deploy time and changes nothing."
   type        = bool
   default     = false
 }
