@@ -8,6 +8,7 @@ module "this" {
   private_subnet_ids          = var.private_subnet_ids
   allowed_cidrs               = var.allowed_cidrs
   health_check_path           = var.health_check_path
+  admin_trusted_proxies       = var.admin_trusted_proxies
   acm_certificate_arn         = var.acm_certificate_arn
   environment                 = var.environment
   name_prefix                 = var.name_prefix
