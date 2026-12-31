@@ -72,7 +72,7 @@ run "cmk_policy_and_grants_default_on" {
     values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ck-AbCdEf" }
   }
   override_resource {
-    target = aws_secretsmanager_secret.admin_initial_password[0]
+    target = aws_secretsmanager_secret.admin_initial_password
     values = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:pw-AbCdEf" }
   }
 

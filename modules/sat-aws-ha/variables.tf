@@ -260,7 +260,7 @@ variable "schema_version_endpoint_path" {
 # ----- Shared session store (ElastiCache for Redis) -----
 
 variable "enable_managed_redis" {
-  description = "Provision an ElastiCache Multi-AZ replication group. NOT required for HA -- the core module mints a shared session-keys secret that every node reads, which makes the stateless cookie store work across them (hailbytes-sat#907), and the worker lock is a DB-backed table rather than a Redis heartbeat. So this is a performance option. Defaults false, matching the Azure HA wrappers: leaving it on was 20-40 minutes of a ~45 minute apply and the only reason a default apply needed ElastiCache permissions. Set redis_endpoint_override to use a cache you already run."
+  description = "Provision an ElastiCache Multi-AZ replication group. Not needed for HA or scaling: every node reads the same secrets from the module, and the HailBytes images do not connect to Redis today, so a cache adds cost and deploy time and changes nothing."
   type        = bool
   default     = false
 }

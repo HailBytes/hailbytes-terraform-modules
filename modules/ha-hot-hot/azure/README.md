@@ -14,7 +14,7 @@ flowchart TB
     LB --> VM2[(VM #2<br/>Zone 2<br/>Marketplace image)]
     VM1 --> KV[(Key Vault<br/>DB password)]
     VM2 --> KV
-    VM1 -->|TLS, Private Link| RC[(Azure Cache for Redis<br/>Standard or Premium<br/>sessions + worker locks)]
+    VM1 -->|TLS, Private Link| RC[(Azure Cache for Redis<br/>Standard or Premium<br/>optional, not used by the images)]
     VM2 -->|TLS, Private Link| RC
     VM1 -->|TLS, vnet-integrated| PG[(Postgres Flexible Server<br/>ZoneRedundant HA primary)]
     VM2 -->|TLS, vnet-integrated| PG
@@ -78,7 +78,7 @@ meter and tier sizing are aligned.
 | 2× Premium SSD OS | 64 GB | $20 |
 | 2× Premium SSD data | 256 GB | $70 |
 | Standard Load Balancer + 1 rule | | $25 |
-| Azure Cache for Redis (`Standard C1`, primary/replica — **not** zone-redundant) | shared session store | $101 |
+| Azure Cache for Redis (`Standard C1`, primary/replica — **not** zone-redundant) | optional, the images do not use it yet | $101 |
 | Postgres Flexible Server `GP_Standard_D2ds_v5` Zone-Redundant | 128 GB | $260 |
 | Postgres backups | retained 14d | $15 |
 | Key Vault | secrets ops | $1 |

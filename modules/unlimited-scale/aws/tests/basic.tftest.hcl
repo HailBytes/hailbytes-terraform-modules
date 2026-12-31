@@ -106,9 +106,14 @@ run "asm_gets_a_cluster_key" {
     condition     = contains(keys(jsondecode(base64decode(aws_launch_template.main.user_data)).hailbytes), "admin_password_secret_arn")
     error_message = "the ASM payload must carry admin_password_secret_arn"
   }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.session_keys) == 0
+    error_message = "session keys are SAT only; ASM derives its keys from the cluster key"
+  }
 }
 
-run "sat_payload_is_unchanged" {
+run "sat_payload_carries_the_shared_secrets" {
   command = apply
 
   variables {
@@ -122,12 +127,17 @@ run "sat_payload_is_unchanged" {
 
   assert {
     condition     = !contains(keys(jsondecode(base64decode(aws_launch_template.main.user_data)).hailbytes), "asm_cluster_key_secret_arn")
-    error_message = "the SAT payload must not change: asm_cluster_key_secret_arn is ASM-only"
+    error_message = "asm_cluster_key_secret_arn is ASM-only"
   }
 
   assert {
-    condition     = !contains(keys(jsondecode(base64decode(aws_launch_template.main.user_data)).hailbytes), "admin_password_secret_arn")
-    error_message = "the SAT payload must not change: admin_password_secret_arn is ASM-only"
+    condition     = contains(keys(jsondecode(base64decode(aws_launch_template.main.user_data)).hailbytes), "admin_password_secret_arn")
+    error_message = "the SAT payload must carry admin_password_secret_arn, or each instance seeds its own password"
+  }
+
+  assert {
+    condition     = contains(keys(jsondecode(base64decode(aws_launch_template.main.user_data)).hailbytes), "session_keys_secret_arn")
+    error_message = "the SAT payload must carry session_keys_secret_arn, or instances cannot read each other's sessions and stored credentials"
   }
 }
 

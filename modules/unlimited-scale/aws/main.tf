@@ -409,7 +409,8 @@ resource "aws_iam_role_policy" "secrets" {
       Resource = concat(
         [aws_secretsmanager_secret.db.arn],
         aws_secretsmanager_secret.asm_cluster_key[*].arn,
-        aws_secretsmanager_secret.admin_initial_password[*].arn,
+        aws_secretsmanager_secret.session_keys[*].arn,
+        [aws_secretsmanager_secret.admin_initial_password.arn],
       )
       }], var.enable_customer_managed_key ? [{
       Effect    = "Allow"
@@ -483,29 +484,72 @@ resource "aws_secretsmanager_secret_version" "asm_cluster_key" {
   secret_string = random_id.asm_cluster_key[0].hex
 }
 
-# Shared initial admin password, ASM only. Without it each scale-set instance
-# would mint its own, and which one works would depend on which instance
-# created the account. The HA tier passes the same thing to both products;
-# here it is ASM-only so the SAT payload stays unchanged.
+# Shared initial admin password. Without it each scale-set instance would mint
+# its own, and which one works would depend on which instance created the
+# account.
 resource "random_password" "admin_initial" {
-  count   = var.product == "asm" ? 1 : 0
   length  = 24
   special = false # safe in an env file and a shell
 }
 
 resource "aws_secretsmanager_secret" "admin_initial_password" {
-  count                   = var.product == "asm" ? 1 : 0
   name                    = "${local.name_prefix}-admin-initial-password"
-  description             = "HailBytes ASM shared initial admin password"
+  description             = "HailBytes ${upper(var.product)} shared initial admin password"
   kms_key_id              = var.enable_customer_managed_key ? aws_kms_key.main[0].arn : null
   recovery_window_in_days = 7
   tags                    = local.common_tags
 }
 
 resource "aws_secretsmanager_secret_version" "admin_initial_password" {
-  count         = var.product == "asm" ? 1 : 0
-  secret_id     = aws_secretsmanager_secret.admin_initial_password[0].id
-  secret_string = random_password.admin_initial[0].result
+  secret_id     = aws_secretsmanager_secret.admin_initial_password.id
+  secret_string = random_password.admin_initial.result
+}
+
+# SAT session keys, shared by every instance (hailbytes-sat#907). The image
+# signs and encrypts session cookies with them and derives the key that
+# encrypts stored credentials from them. Without it each instance minted its
+# own: a login did not carry across instances, and an SMTP password saved
+# through one could not be decrypted by another.
+resource "random_id" "session_hash_key" {
+  count       = var.product == "sat" ? 1 : 0
+  byte_length = 64
+}
+
+resource "random_id" "session_enc_key" {
+  count       = var.product == "sat" ? 1 : 0
+  byte_length = 32
+}
+
+resource "aws_secretsmanager_secret" "session_keys" {
+  count                   = var.product == "sat" ? 1 : 0
+  name                    = "${local.name_prefix}-session-keys"
+  description             = "HailBytes SAT shared session HMAC and encryption keys (hailbytes-sat#907)"
+  kms_key_id              = var.enable_customer_managed_key ? aws_kms_key.main[0].arn : null
+  recovery_window_in_days = 7
+  tags                    = local.common_tags
+}
+
+resource "aws_secretsmanager_secret_version" "session_keys" {
+  count     = var.product == "sat" ? 1 : 0
+  secret_id = aws_secretsmanager_secret.session_keys[0].id
+  # "hash:enc" - the image splits on the colon.
+  secret_string = "${random_id.session_hash_key[0].hex}:${random_id.session_enc_key[0].hex}"
+}
+
+# ASM deployments already have these at index 0.
+moved {
+  from = random_password.admin_initial[0]
+  to   = random_password.admin_initial
+}
+
+moved {
+  from = aws_secretsmanager_secret.admin_initial_password[0]
+  to   = aws_secretsmanager_secret.admin_initial_password
+}
+
+moved {
+  from = aws_secretsmanager_secret_version.admin_initial_password[0]
+  to   = aws_secretsmanager_secret_version.admin_initial_password
 }
 
 # ----- RDS primary + read replicas -----
@@ -932,11 +976,15 @@ resource "aws_launch_template" "main" {
       db_user    = aws_db_instance.primary.username
       db_name    = aws_db_instance.primary.db_name
       db_sslmode = "require"
+      # Every instance reads the same one.
+      admin_password_secret_arn = aws_secretsmanager_secret.admin_initial_password.arn
       },
       # ASM only, so SAT's payload -- and therefore every SAT instance -- is unchanged.
       var.product == "asm" ? {
         asm_cluster_key_secret_arn = aws_secretsmanager_secret.asm_cluster_key[0].arn
-        admin_password_secret_arn  = aws_secretsmanager_secret.admin_initial_password[0].arn
+      } : {},
+      var.product == "sat" ? {
+        session_keys_secret_arn = aws_secretsmanager_secret.session_keys[0].arn
       } : {},
       # SAT only, and only when set, so the payload of a deployment that does
       # not ask is unchanged. Comma-joined; bootstrap writes it verbatim to
@@ -951,6 +999,15 @@ resource "aws_launch_template" "main" {
     resource_type = "instance"
     tags          = local.common_tags
   }
+
+  # An instance refresh starts as soon as this changes. The instances it boots
+  # must already be allowed to read the secrets named in user_data, or they
+  # fall back to keys of their own.
+  depends_on = [
+    aws_iam_role_policy.secrets,
+    aws_secretsmanager_secret_version.admin_initial_password,
+    aws_secretsmanager_secret_version.session_keys,
+  ]
 
   lifecycle {
     create_before_destroy = true

@@ -1,6 +1,6 @@
 # Quickstart: HailBytes SAT on AWS, autoscale tier
 
-An Auto Scaling group behind an Application Load Balancer, RDS PostgreSQL, ElastiCache for shared sessions, and the VPC around them. One shared instance for many clients, or one very large client. Every running instance meters, so `asg_max_size` caps the software bill.
+An Auto Scaling group behind an Application Load Balancer, RDS PostgreSQL, ElastiCache (on by default, unused by the images today), and the VPC around them. One shared instance for many clients, or one very large client. Every running instance meters, so `asg_max_size` caps the software bill.
 
 SAT has two surfaces: the admin console and the phishing landing pages. Set `phish_allowed_cidrs` (usually `["0.0.0.0/0"]`) or the landing pages are reachable only from your admin range, and campaigns record no clicks.
 

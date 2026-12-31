@@ -2,7 +2,7 @@
 
 A VM scale set of HailBytes SAT instances, spread across Availability Zones 1-3
 behind a load balancer, with a Postgres Flexible Server, Azure Cache for Redis
-for shared sessions, and Key Vault. Like [`azure-ha`](../azure-ha), this config
+(on by default, unused by the images today), and Key Vault. Like [`azure-ha`](../azure-ha), this config
 also creates the networking, so you need only two inputs.
 
 Use it for one shared instance carrying many clients, or one very large client.
@@ -47,7 +47,8 @@ What this root sets differently from the module defaults, and why:
 | `db_replica_count` | `0` | `2` | Each replica is a full database server. Add them when read load calls for it. |
 | `key_vault_name_random_suffix` | `true` | `false` | Vault names are global and reserved for 30 days after a destroy. |
 
-Redis stays on. On this tier it is the only shared session store.
+Redis is still created by default, but the images do not connect to it. Set
+`enable_managed_redis = false` to skip it.
 
 ## Step 3: Verify
 

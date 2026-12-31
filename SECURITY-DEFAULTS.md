@@ -69,14 +69,10 @@ for rp in Microsoft.Cache Microsoft.Compute Microsoft.DBforPostgreSQL Microsoft.
 done
 ```
 
-`Microsoft.Cache` is in that list because the HA tier needs it by DEFAULT — this
-is not the optional extra it used to be documented as. `enable_managed_redis`
-defaults to `true` and `redis_endpoint_override` defaults to `null`, so a default
-HA apply creates an Azure Cache for Redis. (The variable is
-`enable_managed_redis`; there is no `enable_redis`.) Set it to `false` to skip
-both the cache and the namespace — Redis is a performance optimisation, not an HA
-requirement, since shared session keys make the default cookie store work across
-nodes (hailbytes-sat#907).
+`Microsoft.Cache` is only needed when `enable_managed_redis = true` (or on
+`unlimited-scale/azure`, where it still defaults to `true`). The HailBytes images
+do not connect to Redis today: nodes share session keys through the module's
+secrets (hailbytes-sat#907), so you can leave the cache off.
 
 The single-VM tier needs neither `Microsoft.Cache` nor `Microsoft.DBforPostgreSQL`:
 it runs PostgreSQL on the VM and provisions no cache. `Microsoft.Network` already

@@ -1,7 +1,7 @@
 # HailBytes SAT on Azure, unlimited-scale (autoscale) tier: complete quickstart.
 #
 # A VM scale set behind a load balancer, a Postgres Flexible Server, Azure
-# Cache for Redis for shared sessions, and Key Vault. Like ../azure-ha, this
+# Cache for Redis (optional, unused by the images), and Key Vault. Like ../azure-ha, this
 # root also builds the networking (vnet, workload subnet, delegated Postgres
 # subnet, private DNS zone), so the only required inputs are allowed_cidrs and
 # ssh_public_key:

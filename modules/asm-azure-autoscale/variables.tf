@@ -316,7 +316,7 @@ variable "enable_post_patch_run_command" {
 # ----- Shared session store (Azure Cache for Redis) -----
 
 variable "enable_managed_redis" {
-  description = "Provision an Azure Cache for Redis (Standard or Premium SKU). Required for horizontal scaling; set to false only when supplying redis_endpoint_override."
+  description = "Provision an Azure Cache for Redis. Not needed for HA or scaling: every node reads the same secrets from the module, and the HailBytes images do not connect to Redis today, so a cache adds cost and deploy time and changes nothing. Defaults true only so that an upgrade does not destroy an existing cache; set false to skip it."
   type        = bool
   default     = true
 }
