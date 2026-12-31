@@ -39,6 +39,9 @@ REPO = Path(__file__).resolve().parents[2]
 
 # A mock id must look like a real resource ID for its cloud.
 AZURE_ID = re.compile(r"^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[^/]+/providers/")
+# Key Vault objects are identified by their data-plane URL, not an ARM path.
+AZURE_KEY_VAULT_ID = re.compile(r"^https://[a-z0-9-]+\.vault\.azure\.net/(keys|secrets|certificates)/")
+AZURE_KEY_VAULT_TYPES = {"azurerm_key_vault_key", "azurerm_key_vault_secret", "azurerm_key_vault_certificate"}
 AWS_ARN = re.compile(r"^arn:aws[a-z-]*:")
 # AWS also uses bare typed identifiers (ami-…, vpc-…, subnet-…, sg-…).
 AWS_BARE = re.compile(r"^(ami|vpc|subnet|sg|sgr|i|vol|snap|eni|rtb|igw|nat|eipalloc|lt|tg|acl|pl)-[0-9a-f]{8,}$")
@@ -81,6 +84,7 @@ def main() -> int:
                     continue
                 looks_real = (
                     AZURE_ID.match(value)
+                    or (rtype in AZURE_KEY_VAULT_TYPES and AZURE_KEY_VAULT_ID.match(value))
                     if cloud == "azure"
                     else (AWS_ARN.match(value) or AWS_BARE.match(value))
                 )

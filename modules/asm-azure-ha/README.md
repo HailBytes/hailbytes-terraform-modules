@@ -10,7 +10,7 @@ This module is a thin wrapper around [`modules/ha-hot-hot/azure`](../ha-hot-hot/
 
 ```hcl
 module "hailbytes_asm" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-azure-ha?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-azure-ha?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   # ... see modules/ha-hot-hot/azure/README.md for required and optional variables
 }

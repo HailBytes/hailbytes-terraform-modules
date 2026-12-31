@@ -144,7 +144,7 @@ also happens to be the disaster-recovery runbook.
 
    ```hcl
    module "hailbytes_sat_restore" {
-     source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-aws-ha?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+     source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-aws-ha?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
      vpc_id              = var.vpc_id
      public_subnet_ids   = var.public_subnets

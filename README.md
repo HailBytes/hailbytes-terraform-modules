@@ -118,12 +118,14 @@ Pick the module that matches your **product** × **cloud** × **tier**. Each mod
 ## Quick start
 
 > No release tag exists yet ([#48](https://github.com/HailBytes/hailbytes-terraform-modules/issues/48)), so the snippets on this page pin a commit SHA. Move the pin forward deliberately; an unpinned or `?ref=main` source changes under you on the next `terraform init -upgrade`.
+>
+> **Moving an existing deployment's pin forward?** Read the migration notes in [CHANGELOG.md](CHANGELOG.md) first and check the plan: some releases roll or replace instances.
 
 ### ASM on AWS (single VM)
 
 ```hcl
 module "hailbytes_asm" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-aws-single?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-aws-single?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   environment   = "prod"
   vpc_id        = "vpc-xxxxxxxx"
@@ -136,7 +138,7 @@ module "hailbytes_asm" {
 
 ```hcl
 module "hailbytes_sat" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-azure-autoscale?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-azure-autoscale?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   environment            = "prod"
   resource_group_name    = "rg-hailbytes-prod"

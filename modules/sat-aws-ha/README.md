@@ -10,7 +10,7 @@ This module is a thin wrapper around [`modules/ha-hot-hot/aws`](../ha-hot-hot/aw
 
 ```hcl
 module "hailbytes_sat" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-aws-ha?ref=1294d40c09b88ac48365d85d4baacedba58391ed"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-aws-ha?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
 
   # ... see modules/ha-hot-hot/aws/README.md for required and optional variables
 }
