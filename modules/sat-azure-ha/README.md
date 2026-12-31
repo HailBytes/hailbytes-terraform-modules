@@ -10,7 +10,7 @@ This module is a thin wrapper around [`modules/ha-hot-hot/azure`](../ha-hot-hot/
 
 ```hcl
 module "hailbytes_sat" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-azure-ha?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-azure-ha?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
 
   # ... see modules/ha-hot-hot/azure/README.md for required and optional variables
 }
