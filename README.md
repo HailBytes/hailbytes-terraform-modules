@@ -125,7 +125,7 @@ Pick the module that matches your **product** × **cloud** × **tier**. Each mod
 
 ```hcl
 module "hailbytes_asm" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-aws-single?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-aws-single?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
 
   environment   = "prod"
   vpc_id        = "vpc-xxxxxxxx"
@@ -138,7 +138,7 @@ module "hailbytes_asm" {
 
 ```hcl
 module "hailbytes_sat" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-azure-autoscale?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-azure-autoscale?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
 
   environment            = "prod"
   resource_group_name    = "rg-hailbytes-prod"

@@ -6,7 +6,7 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Changed
 
-- **Documentation snippets now pin `10d0600`, not `1294d40`.** The old pin predated the data-loss, first-time setup and Azure naming fixes below, so a new deployment copied from the docs hit all of them. Existing deployments that move their pin should read the migration notes first.
+- **Documentation snippets now pin `33b5fc1`, not `1294d40`.** The old pin predated the data-loss, first-time setup, Azure naming and SAT autoscale shared-key fixes below, so a new deployment copied from the docs hit all of them. Existing deployments that move their pin should read the migration notes first.
 ### Added
 
 - **`sat-aws-autoscale`, `asm-aws-autoscale`: `enable_alb_access_logging` (default `true`) and `alb_access_log_retention_days`** (default: `access_log_retention_days`), the same names the HA tier uses (#57). Nothing changes unless you set them; the existing bucket is moved in state, not replaced.

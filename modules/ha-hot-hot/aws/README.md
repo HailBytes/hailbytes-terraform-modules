@@ -121,7 +121,7 @@ plus another 200 GB of gp3 (~$16/month). All-in lands at roughly
 
 ```hcl
 module "hailbytes_asm_ha" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/ha-hot-hot/aws?ref=10d0600b25b35ef0d80d50c3effd42746fc36aa2"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/ha-hot-hot/aws?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
 
   product             = "asm"
   environment         = "prod"
