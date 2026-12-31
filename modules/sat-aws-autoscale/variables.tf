@@ -187,8 +187,20 @@ variable "flow_log_retention_days" {
   }
 }
 
+variable "enable_alb_access_logging" {
+  description = "Provision an S3 bucket for ALB access logs and enable them on the load balancer. On by default in this tier. Turning it off on a running deployment plans a destroy of the bucket, which S3 refuses while it still holds log objects."
+  type        = bool
+  default     = true
+}
+
+variable "alb_access_log_retention_days" {
+  description = "Days before ALB access log objects expire from the S3 bucket. Null uses access_log_retention_days."
+  type        = number
+  default     = null
+}
+
 variable "access_log_retention_days" {
-  description = "Days before ALB access log objects expire from the S3 bucket. Does not affect VPC Flow Logs, whose CloudWatch log group retention is set by flow_log_retention_days."
+  description = "Older name for alb_access_log_retention_days, used when that is null. Days before ALB access log objects expire from the S3 bucket. Does not affect VPC Flow Logs, whose CloudWatch log group retention is set by flow_log_retention_days."
   type        = number
   default     = 90
 }
