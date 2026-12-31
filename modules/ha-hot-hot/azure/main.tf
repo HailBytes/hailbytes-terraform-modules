@@ -44,6 +44,12 @@ locals {
 
   name_prefix = coalesce(var.name_prefix, "hailbytes-${var.product}-${var.environment}")
 
+  # name_prefix with anything outside letters, digits and hyphens replaced by a
+  # hyphen, for the resources Azure refuses an underscore or period in. A name
+  # that already deploys contains none, so it comes through unchanged and
+  # nothing is renamed.
+  dns_safe_prefix = replace(local.name_prefix, "/[^0-9A-Za-z-]/", "-")
+
   # ----- Key Vault name -----
   #
   # A Key Vault name is GLOBALLY unique across Azure, the vault below is created
@@ -78,7 +84,7 @@ locals {
   # key_vault_name to the name it already holds, which pins that name explicitly
   # rather than leaving it an accident of name_prefix. Both quickstart Azure HA
   # roots set it.
-  key_vault_base_name = substr(replace("${local.name_prefix}-kv", "-", ""), 0, var.key_vault_name_random_suffix ? 17 : 24)
+  key_vault_base_name = substr(replace("${local.name_prefix}kv", "/[^0-9A-Za-z]/", ""), 0, var.key_vault_name_random_suffix ? 17 : 24)
   key_vault_derived_name = (
     length(random_string.kv_suffix) > 0
     ? "${local.key_vault_base_name}-${random_string.kv_suffix[0].result}"
@@ -595,7 +601,7 @@ resource "azurerm_role_assignment" "kv_crypto_officer" {
 resource "azurerm_key_vault_key" "disk" {
   count = var.enable_customer_managed_key ? 1 : 0
 
-  name         = "${local.name_prefix}-disk-key"
+  name         = "${local.dns_safe_prefix}-disk-key"
   key_vault_id = azurerm_key_vault.main.id
   key_type     = "RSA"
   key_size     = 4096
@@ -1087,7 +1093,10 @@ resource "azurerm_network_interface_backend_address_pool_association" "vm" {
 resource "azurerm_linux_virtual_machine" "vm" {
   count = local.vm_count
 
-  name                            = local.vm_names[count.index]
+  name = local.vm_names[count.index]
+  # A Linux hostname cannot contain an underscore, and computer_name defaults to
+  # the resource name. Set only when needed: it is ForceNew.
+  computer_name                   = strcontains(local.vm_names[count.index], "_") ? replace(local.vm_names[count.index], "_", "-") : null
   resource_group_name             = var.resource_group_name
   location                        = var.location
   size                            = var.vm_size
@@ -1318,7 +1327,7 @@ resource "azurerm_virtual_machine_data_disk_attachment" "data" {
 
 resource "azurerm_redis_cache" "main" {
   count                         = local.provision_managed_redis ? 1 : 0
-  name                          = "${local.name_prefix}-redis"
+  name                          = "${replace(local.dns_safe_prefix, "/-{2,}/", "-")}-redis"
   resource_group_name           = var.resource_group_name
   location                      = var.location
   capacity                      = var.redis_capacity
@@ -1419,7 +1428,7 @@ resource "azurerm_key_vault_secret" "redis" {
 
 resource "azurerm_postgresql_flexible_server" "main" {
   count               = local.use_flexible_server ? 1 : 0
-  name                = "${local.name_prefix}-pg"
+  name                = "${lower(local.dns_safe_prefix)}-pg"
   resource_group_name = var.resource_group_name
   location            = var.location
   version             = var.db_version
@@ -1717,6 +1726,7 @@ resource "azurerm_managed_disk" "db_data" {
 resource "azurerm_linux_virtual_machine" "db_vm" {
   count                           = local.use_vm_db ? 1 : 0
   name                            = local.db_vm_name
+  computer_name                   = strcontains(local.db_vm_name, "_") ? replace(local.db_vm_name, "_", "-") : null
   resource_group_name             = var.resource_group_name
   location                        = var.location
   size                            = var.db_vm_size
@@ -2567,7 +2577,7 @@ resource "azurerm_monitor_metric_alert" "appgw_5xx" {
 resource "azurerm_log_analytics_workspace" "main" {
   count = var.enable_diagnostics && var.log_analytics_workspace_id == null ? 1 : 0
 
-  name                = "${local.name_prefix}-law"
+  name                = "${local.dns_safe_prefix}-law"
   resource_group_name = var.resource_group_name
   location            = var.location
   sku                 = "PerGB2018"
