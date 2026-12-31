@@ -99,6 +99,12 @@ variable "allowed_cidrs" {
   type        = list(string)
 }
 
+variable "phish_allowed_cidrs" {
+  description = "CIDRs allowed to reach the phishing/landing surface. Leave null and it inherits allowed_cidrs, which is correct only if every simulation target sits inside your admin range. For a live simulation set this (usually [\"0.0.0.0/0\"]), or the campaign sends and then records no interactions."
+  type        = list(string)
+  default     = null
+}
+
 variable "ssh_public_key" {
   description = "SSH public key for VM admin access (contents of ~/.ssh/id_ed25519.pub)."
   type        = string
@@ -166,6 +172,8 @@ module "hailbytes_sat" {
   allowed_cidrs  = var.allowed_cidrs
   admin_username = var.admin_username
   ssh_public_key = var.ssh_public_key
+
+  phish_allowed_cidrs = var.phish_allowed_cidrs
 
   accept_marketplace_terms = local.accept_terms
 }

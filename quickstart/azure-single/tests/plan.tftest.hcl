@@ -78,6 +78,14 @@ run "documented_inputs_plan" {
   command = plan
 }
 
+run "open_landing_pages_plan" {
+  command = plan
+
+  variables {
+    phish_allowed_cidrs = ["0.0.0.0/0"]
+  }
+}
+
 run "client_name_plans" {
   command = plan
 
