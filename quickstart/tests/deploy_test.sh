@@ -404,5 +404,30 @@ check "no answer ends the wizard instead of looping" \
   "$( (choose "Pick" "a|a" "b|b") </dev/null >/dev/null 2>&1; echo "$?")" "1"
 check_contains "the newest Active image is pinned, not element 0" "$src" "sort -V | tail -1"
 
+printf '\nTerraform install for AWS CloudShell\n'
+tfdir="${GEN}/tfinstall"; mkdir -p "$tfdir"
+tfzip="terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+printf '#!/bin/sh\necho fake-terraform\n' > "${tfdir}/terraform"; chmod +x "${tfdir}/terraform"
+(cd "$tfdir" && zip -q "$tfzip" terraform && sha256sum "$tfzip" > good.sums)
+echo "0000000000000000000000000000000000000000000000000000000000000000  ${tfzip}" > "${tfdir}/bad.sums"
+: > "${tfdir}/empty.sums"
+fake_download() {  # fake_download <sums file> ; prints "<rc> <installed?>"
+  local sums="$1"
+  (
+    HOME="${tfdir}/home-${sums}"; mkdir -p "$HOME"
+    curl() {  # curl -fsSL -o <dest> <url>
+      case "$4" in
+        *SHA256SUMS) cp "${tfdir}/${sums}" "$3" ;;
+        *) cp "${tfdir}/${tfzip}" "$3" ;;
+      esac
+    }
+    install_terraform >/dev/null 2>&1; rc=$?
+    [ -x "${HOME}/bin/terraform" ] && echo "$rc installed" || echo "$rc absent"
+  )
+}
+check "a download matching its checksum is installed" "$(fake_download good.sums)" "0 installed"
+check "a download failing its checksum is not installed" "$(fake_download bad.sums)" "1 absent"
+check "a checksum list without the file installs nothing" "$(fake_download empty.sums)" "1 absent"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
