@@ -12,6 +12,7 @@ module "this" {
   allowed_cidrs          = var.allowed_cidrs
   phish_allowed_cidrs    = var.phish_allowed_cidrs
   health_check_path      = var.health_check_path
+  admin_trusted_proxies  = var.admin_trusted_proxies
   admin_username         = var.admin_username
   ssh_public_key         = var.ssh_public_key
 

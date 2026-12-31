@@ -391,3 +391,13 @@ variable "phish_port" {
   type        = number
   default     = null
 }
+
+variable "admin_trusted_proxies" {
+  description = "Addresses or CIDR ranges of the proxies in front of the SAT admin console. Sent in the boot payload as HAILBYTES_SAT_ADMIN_TRUSTED_PROXIES, so the console takes a client address from X-Forwarded-For only for a request whose TCP peer is in this list. That address is what IP allowlists on API tokens and SCIM are checked against. Ignored when product is \"asm\"; left out of the payload when empty. Admin traffic reaches the console through one of two public entry points. The Standard Load Balancer is layer 4: it keeps the client address and adds no X-Forwarded-For, so that path needs no entry here. The Application Gateway (enable_application_gateway = true, with DNS pointing at it) is layer 7: it adds X-Forwarded-For and its instances take addresses from appgw_subnet_id. With the gateway enabled, list the CIDR range of appgw_subnet_id. custom_data is not in ignore_changes here, so setting or changing the value changes the scale set model, and the Rolling upgrade policy replaces instances. Requires a SAT image release that reads HAILBYTES_SAT_ADMIN_TRUSTED_PROXIES; older images ignore it."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for p in var.admin_trusted_proxies : can(cidrhost(p, 0)) || can(cidrhost("${p}/${length(regexall(":", p)) > 0 ? 128 : 32}", 0))])
+    error_message = "Every admin_trusted_proxies entry must be an IP address or a CIDR range, for example \"10.0.5.4\" or \"10.0.0.0/16\"."
+  }
+}
