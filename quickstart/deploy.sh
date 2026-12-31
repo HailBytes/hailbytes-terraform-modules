@@ -142,8 +142,34 @@ detect_cloud() {
   printf 'unknown'
 }
 
+# AWS CloudShell ships no Terraform (Azure Cloud Shell does). Same version and
+# place as docs/AWS_MSSP_RUNBOOK.md, Step 1: ~/bin persists between sessions.
+TERRAFORM_VERSION="1.13.3"
+
+install_terraform() {
+  local base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+  local zip="terraform_${TERRAFORM_VERSION}_linux_amd64.zip" tmp rc=0
+  tmp="$(mktemp -d)" || return 1
+  { curl -fsSL -o "${tmp}/${zip}" "${base}/${zip}" \
+      && curl -fsSL -o "${tmp}/sums" "${base}/terraform_${TERRAFORM_VERSION}_SHA256SUMS" \
+      && (cd "$tmp" && grep " ${zip}\$" sums | sha256sum -c --status -) \
+      && mkdir -p "${HOME}/bin" \
+      && unzip -oq "${tmp}/${zip}" terraform -d "${HOME}/bin"; } || rc=1
+  rm -f "${tmp}/${zip}" "${tmp}/sums"
+  rmdir "$tmp" 2>/dev/null || true
+  return "$rc"
+}
+
 check_prereqs() {
   local cloud="$1" missing=()
+  PATH="${PATH}:${HOME}/bin"   # where an earlier run installed it
+  if [ "$cloud" = aws ] && [ "$(uname -m)" = x86_64 ] && ! command -v terraform >/dev/null 2>&1; then
+    warn "Terraform is not installed. AWS CloudShell does not include it."
+    if confirm "Download Terraform ${TERRAFORM_VERSION} from releases.hashicorp.com into ~/bin?"; then
+      install_terraform || die "Could not install Terraform. See docs/AWS_MSSP_RUNBOOK.md, Step 1."
+      note 'To run terraform yourself in this shell afterwards: export PATH="$PATH:$HOME/bin"'
+    fi
+  fi
   command -v terraform >/dev/null 2>&1 || missing+=("terraform")
   command -v git >/dev/null 2>&1        || missing+=("git")
   if [ "$cloud" = azure ]; then
@@ -153,8 +179,9 @@ check_prereqs() {
   fi
   if [ "${#missing[@]}" -gt 0 ]; then
     die "Missing required tools: ${missing[*]}
-   Both AWS and Azure Cloud Shell ship all of these. If you are running this
-   outside Cloud Shell, install them and re-run."
+   Azure Cloud Shell ships all of these. AWS CloudShell ships all but
+   Terraform: docs/AWS_MSSP_RUNBOOK.md, Step 1. Elsewhere, install them and
+   re-run."
   fi
   ok "terraform $(terraform version -json 2>/dev/null | grep -o '\"terraform_version\":\"[^\"]*' | cut -d'\"' -f4 || echo present)"
 

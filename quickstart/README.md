@@ -4,8 +4,9 @@ Two ways in, depending on how much you want to decide yourself.
 
 ## Guided (recommended for a first deployment)
 
-Run this in **AWS CloudShell** or **Azure Cloud Shell** — both already have
-`terraform`, `git` and their own CLI installed, so there is nothing to set up:
+Run this in **AWS CloudShell** or **Azure Cloud Shell**. Both already have `git`
+and their own CLI. Azure Cloud Shell also has `terraform`; AWS CloudShell does
+not, so there the script offers to install it into `~/bin`:
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/HailBytes/hailbytes-terraform-modules/main/quickstart/deploy.sh)

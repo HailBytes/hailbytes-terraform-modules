@@ -21,6 +21,10 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 
+- **`quickstart/azure-single` can open the SAT landing pages to targets.** It did not take `phish_allowed_cidrs`, so only the admin CIDRs could reach them and a live campaign recorded no clicks. The default (inherit `allowed_cidrs`) is unchanged.
+
+- **`quickstart/deploy.sh` no longer stops AWS CloudShell users at the first step.** AWS CloudShell has no Terraform, so the script exited saying both Cloud Shells ship it. It now offers to download a checksum-verified Terraform into `~/bin`, as the AWS runbook does by hand.
+
 - **SAT autoscale (`sat-aws-autoscale`, `sat-azure-autoscale`): instances now share session keys, the key that encrypts stored credentials, and the initial admin password.** Each instance made its own, so a login did not carry from one instance to another, an SMTP password or SSO client secret saved through one could not be decrypted by another or by its replacement, and which admin password worked depended on which instance booted last. The modules now create the two secrets the HA tiers already use and pass their names at boot. ASM is unchanged.
 
   **Upgrade impact (SAT autoscale only):** applying this rolls the instances. **Afterwards, re-enter the secrets saved in the console** (SMTP and IMAP passwords, SSO client secret, webhook and integration secrets) and have users re-enrol MFA, because what was encrypted under an instance's own key cannot be read with the shared one. Keep a local admin account without MFA, or be ready to reset MFA from the instance, before you apply.
