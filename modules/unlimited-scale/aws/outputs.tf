@@ -54,8 +54,8 @@ output "ami_id" {
 }
 
 output "alb_access_logs_bucket" {
-  description = "S3 bucket ID receiving ALB access logs."
-  value       = aws_s3_bucket.alb_logs.id
+  description = "S3 bucket ID receiving ALB access logs, or null when enable_alb_access_logging is false."
+  value       = one(aws_s3_bucket.alb_logs[*].id)
 }
 
 # ----- Patching and migration safety -----

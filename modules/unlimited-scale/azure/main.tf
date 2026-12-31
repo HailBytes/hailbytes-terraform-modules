@@ -34,6 +34,12 @@ locals {
 
   name_prefix = coalesce(var.name_prefix, "hailbytes-${var.product}-${var.environment}")
 
+  # name_prefix with anything outside letters, digits and hyphens replaced by a
+  # hyphen, for the resources Azure refuses an underscore or period in. A name
+  # that already deploys contains none, so it comes through unchanged and
+  # nothing is renamed.
+  dns_safe_prefix = replace(local.name_prefix, "/[^0-9A-Za-z-]/", "-")
+
   # ----- Key Vault name -----
   #
   # See modules/ha-hot-hot/azure for the failure this mirrors. In short: a Key
@@ -50,7 +56,7 @@ locals {
   # Key Vault is a destroyed one, taking the database password, the session keys
   # and the disk encryption key with it. New deployments should set it true;
   # existing ones should set key_vault_name to the name they already hold.
-  key_vault_base_name = substr(replace("${local.name_prefix}-kv", "-", ""), 0, var.key_vault_name_random_suffix ? 17 : 24)
+  key_vault_base_name = substr(replace("${local.name_prefix}kv", "/[^0-9A-Za-z]/", ""), 0, var.key_vault_name_random_suffix ? 17 : 24)
   key_vault_derived_name = (
     length(random_string.kv_suffix) > 0
     ? "${local.key_vault_base_name}-${random_string.kv_suffix[0].result}"
@@ -472,7 +478,10 @@ resource "azurerm_lb_rule" "phish" {
 # ----- VMSS -----
 
 resource "azurerm_linux_virtual_machine_scale_set" "main" {
-  name                            = "${local.name_prefix}-vmss"
+  name = "${local.name_prefix}-vmss"
+  # A Linux hostname cannot contain an underscore, and the prefix defaults to
+  # the scale set name. Set only when needed: it is ForceNew.
+  computer_name_prefix            = strcontains(local.name_prefix, "_") ? "${replace(local.name_prefix, "_", "-")}-vmss" : null
   resource_group_name             = var.resource_group_name
   location                        = var.location
   sku                             = var.vm_size
@@ -661,7 +670,7 @@ resource "azurerm_monitor_autoscale_setting" "vmss" {
 # ----- Postgres primary + replicas -----
 
 resource "azurerm_postgresql_flexible_server" "primary" {
-  name                = "${local.name_prefix}-pg"
+  name                = "${lower(local.dns_safe_prefix)}-pg"
   resource_group_name = var.resource_group_name
   location            = var.location
   version             = var.db_version
@@ -711,7 +720,7 @@ resource "azurerm_postgresql_flexible_server_database" "main" {
 resource "azurerm_postgresql_flexible_server" "replica" {
   count = var.db_replica_count
 
-  name                = "${local.name_prefix}-pg-replica-${count.index + 1}"
+  name                = "${lower(local.dns_safe_prefix)}-pg-replica-${count.index + 1}"
   resource_group_name = var.resource_group_name
   location            = var.location
 
@@ -739,7 +748,7 @@ resource "azurerm_postgresql_flexible_server" "replica" {
 
 resource "azurerm_redis_cache" "main" {
   count                         = local.provision_managed_redis ? 1 : 0
-  name                          = "${local.name_prefix}-redis"
+  name                          = "${replace(local.dns_safe_prefix, "/-{2,}/", "-")}-redis"
   resource_group_name           = var.resource_group_name
   location                      = var.location
   capacity                      = var.redis_capacity

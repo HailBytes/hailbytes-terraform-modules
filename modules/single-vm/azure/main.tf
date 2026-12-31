@@ -196,7 +196,7 @@ resource "azurerm_network_interface_security_group_association" "vm" {
 resource "azurerm_key_vault_key" "disk" {
   count = var.enable_customer_managed_key ? 1 : 0
 
-  name         = "${local.name_prefix}-disk-key"
+  name         = "${replace(local.name_prefix, "/[^0-9A-Za-z-]/", "-")}-disk-key"
   key_vault_id = var.key_vault_id
   key_type     = "RSA"
   key_size     = 4096
@@ -230,7 +230,10 @@ resource "azurerm_role_assignment" "des_kv_crypto_user" {
 # ----- VM -----
 
 resource "azurerm_linux_virtual_machine" "vm" {
-  name                            = "${local.name_prefix}-vm"
+  name = "${local.name_prefix}-vm"
+  # A Linux hostname cannot contain an underscore, and computer_name defaults to
+  # the resource name. Set only when needed: it is ForceNew.
+  computer_name                   = strcontains(local.name_prefix, "_") ? "${replace(local.name_prefix, "_", "-")}-vm" : null
   resource_group_name             = var.resource_group_name
   location                        = var.location
   size                            = var.vm_size

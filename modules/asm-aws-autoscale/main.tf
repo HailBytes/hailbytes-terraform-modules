@@ -32,6 +32,8 @@ module "this" {
   enable_flow_logs                = var.enable_flow_logs
   flow_log_retention_days         = var.flow_log_retention_days
   access_log_retention_days       = var.access_log_retention_days
+  enable_alb_access_logging       = var.enable_alb_access_logging
+  alb_access_log_retention_days   = var.alb_access_log_retention_days
   marketplace_product_code        = var.marketplace_product_code
   enable_http_redirect            = var.enable_http_redirect
 
