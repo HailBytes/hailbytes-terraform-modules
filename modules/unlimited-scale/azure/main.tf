@@ -569,11 +569,15 @@ resource "azurerm_linux_virtual_machine_scale_set" "main" {
       key_vault_uri  = azurerm_key_vault.main.vault_uri
       db_secret_name = azurerm_key_vault_secret.db.name
       db_fqdn        = azurerm_postgresql_flexible_server.primary.fqdn
-      db_read_fqdns  = [for r in azurerm_postgresql_flexible_server.replica : r.fqdn]
-      product        = var.product
-      redis_host     = local.effective_redis_host
-      redis_port     = local.effective_redis_port
-      redis_tls      = local.provision_managed_redis ? true : var.redis_endpoint_override_tls
+      # Reserved: the application has one database handle and reads nothing
+      # from the replicas today.
+      db_read_fqdns = [for r in azurerm_postgresql_flexible_server.replica : r.fqdn]
+      db_port       = 5432
+      db_sslmode    = "require"
+      product       = var.product
+      redis_host    = local.effective_redis_host
+      redis_port    = local.effective_redis_port
+      redis_tls     = local.provision_managed_redis ? true : var.redis_endpoint_override_tls
       # Both products: the image's shared-DB path refuses to write a DSN
       # without db_user and db_name (cloud_tools/bootstrap.sh write_ha_env_file).
       db_name = azurerm_postgresql_flexible_server_database.main.name
