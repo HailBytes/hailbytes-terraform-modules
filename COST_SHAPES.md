@@ -35,6 +35,13 @@ instance" for HA, or "5× HA" for unlimited-scale.
 | **HA hot-hot, self-managed DB** | [`ha-hot-hot/aws`](modules/ha-hot-hot/aws) with `db_mode = "ec2"` | 2× `m6i.large` app + 1× `m6i.large` DB | ALB + ElastiCache Multi-AZ | ~$345/mo | 4 vCPU × 730h × $0.24 = ~$700/mo | **~$1,045/mo (≈ 2.4× single)** |
 | **Unlimited scale** | [`unlimited-scale/aws`](modules/unlimited-scale/aws) | 2× `m6i.large` (ASG min) | ALB + ElastiCache + RDS primary + 2 read replicas (`db.r6g.large`) | ~$1,200/mo | 4 vCPU × 730h × $0.24 = ~$700/mo | **~$1,900/mo at min** |
 
+**The HA and unlimited-scale rows include an ElastiCache that a default
+deployment does not create.** `enable_managed_redis` defaults to `false` and the
+HailBytes images do not connect to Redis, so a default deployment costs less
+than these rows by the price of the cache. The Azure rows below include Azure
+Cache for Redis the same way; [`AZURE_COST_SHAPES.md`](AZURE_COST_SHAPES.md)
+has those totals without it.
+
 **The self-managed-DB row was over-metered and is corrected above.** It
 previously counted 6 vCPU — 2 app nodes plus the DB node — for ~$1,050/mo.
 The DB node does **not** carry the HailBytes meter: `aws_instance.db_ec2`
