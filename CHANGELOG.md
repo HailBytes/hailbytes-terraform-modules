@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Changed
 
+- **All AWS HA and autoscale modules: `db_engine_version` now defaults to `16`, not `16.4`.** AWS lists 16.4 as deprecated, so a new deployment could not create its database. **Existing deployments:** the plan may show an in-place `engine_version` change on the database; it is not a replacement. If you set `db_engine_version` yourself, check that the minor version is still offered.
+
 - **Documentation snippets now pin `33b5fc1`, not `1294d40`.** The old pin predated the data-loss, first-time setup, Azure naming and SAT autoscale shared-key fixes below, so a new deployment copied from the docs hit all of them. Existing deployments that move their pin should read the migration notes first.
 ### Added
 
