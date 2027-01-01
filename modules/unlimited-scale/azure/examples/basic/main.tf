@@ -79,6 +79,9 @@ variable "environment" {
 module "hailbytes_asm_scale" {
   source = "../.."
 
+  # Unused by the images, and Azure refuses it to tenants that never had one.
+  enable_managed_redis = false
+
   product                = "asm"
   environment            = var.environment
   resource_group_name    = var.resource_group_name

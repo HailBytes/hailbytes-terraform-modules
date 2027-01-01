@@ -154,6 +154,8 @@ module "hailbytes_sat" {
   vmss_min_count   = 3
   vmss_max_count   = 30
   db_replica_count = 2
+
+  enable_managed_redis = false # unused by the images; see CHANGELOG
 }
 ```
 

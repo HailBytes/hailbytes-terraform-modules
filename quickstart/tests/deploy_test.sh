@@ -171,6 +171,9 @@ check_contains "the Enterprise date is given" "$redis_body" "2027-03-31"
 # service whose successor includes it for less.
 check_contains "it steers away from the Premium upsell" "$redis_body" "NOT buy the"
 
+check_contains "a new autoscale configuration creates no cache" "$src" \
+  'SETTINGS+=("enable_managed_redis = false")'
+
 printf '\nBoth new steps are actually wired into the wizard flow\n'
 main_body="$(sed -n '/^main() {/,/^}/p' <<<"$src")"
 check_contains "pick_key_vault_name runs" "$main_body" "pick_key_vault_name"

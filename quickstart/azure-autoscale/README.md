@@ -47,8 +47,9 @@ What this root sets differently from the module defaults, and why:
 | `db_replica_count` | `0` | `2` | Each replica is a full database server. Add them when read load calls for it. |
 | `key_vault_name_random_suffix` | `true` | `false` | Vault names are global and reserved for 30 days after a destroy. |
 
-Redis is still created by default, but the images do not connect to it. Set
-`enable_managed_redis = false` to skip it.
+`terraform.tfvars.example` sets `enable_managed_redis = false`: the images do not
+connect to Redis, and Azure no longer lets a tenant that never had an Azure Cache
+for Redis create one.
 
 ## Step 3: Verify
 

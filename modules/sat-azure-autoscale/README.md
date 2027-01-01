@@ -12,6 +12,10 @@ This module is a thin wrapper around [`modules/unlimited-scale/azure`](../unlimi
 module "hailbytes_sat" {
   source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-azure-autoscale?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
 
+  # Unused by the images, and Azure refuses it to tenants that never had one.
+  # Leave this out only if an existing deployment already has a cache to keep.
+  enable_managed_redis = false
+
   # ... see modules/unlimited-scale/azure/README.md for required and optional variables
 }
 ```
