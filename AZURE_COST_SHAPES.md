@@ -55,6 +55,17 @@ the size you are quoting.
 | **HA hot-hot, self-managed DB** (`db_mode = "vm"`) | [`ha-hot-hot/azure`](modules/ha-hot-hot/azure) | 2× app + 1× `Standard_D2s_v5` DB VM | Standard LB + Redis Standard C1 | €467 / $532 | 4 vCPU → €615 / $701 | **€1,082 / $1,232** |
 | **Unlimited scale** | [`unlimited-scale/azure`](modules/unlimited-scale/azure) | 2× `Standard_D2s_v5` (VMSS min) | Standard LB + Redis Standard C1 + Flexible Server `GP_Standard_D4ds_v5` ZoneRedundant primary + 2 read replicas | €1,486 / $1,694 | 4 vCPU → €615 / $701 | **€2,101 / $2,395 at min** |
 
+**The HA and unlimited-scale rows include a Redis cache that a default
+deployment does not create.** `enable_managed_redis` defaults to `false` and the
+HailBytes images do not connect to Redis, so subtract Standard C1
+(€88 / $101 per month):
+
+| Shape | All-in without Redis |
+|---|---|
+| HA hot-hot | €1,169 / $1,331 |
+| HA hot-hot, self-managed DB | €994 / $1,131 |
+| Unlimited scale, at minimum | €2,013 / $2,294 |
+
 ### Single-instance → HA multiplier
 
 **≈ 2.8× in both currencies** (€1,257 / €451 = 2.79; $1,432 / $514 = 2.79).
