@@ -10,7 +10,7 @@ This module is a thin wrapper around [`modules/unlimited-scale/aws`](../unlimite
 
 ```hcl
 module "hailbytes_sat" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-aws-autoscale?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/sat-aws-autoscale?ref=f921324997fb155851a49559dbc19067b1be1d22"
 
   # ... see modules/unlimited-scale/aws/README.md for required and optional variables
 }
