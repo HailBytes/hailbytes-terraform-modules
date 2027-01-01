@@ -99,9 +99,9 @@ variable "db_max_allocated_storage_gb" {
 }
 
 variable "db_engine_version" {
-  description = "Postgres engine version. Pin in production."
+  description = "PostgreSQL engine version. The default names only the major version, so RDS picks its current minor: a pinned minor stops working for new deployments once AWS deprecates it (as it did 16.4)."
   type        = string
-  default     = "16.4"
+  default     = "16"
 }
 
 variable "db_backup_retention_days" {
