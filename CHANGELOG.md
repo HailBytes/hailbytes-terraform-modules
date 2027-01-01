@@ -23,6 +23,8 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 
+- **Azure autoscale: new deployments no longer create an Azure Cache for Redis.** Microsoft refuses it to tenants that had none before April 2026 ([what's new](https://learn.microsoft.com/azure/azure-cache-for-redis/cache-whats-new)), so an apply there would fail, and the images do not use it. The quickstarts, the setup wizard and the copy-paste snippets now set `enable_managed_redis = false`. The module default is unchanged, so an existing deployment keeps its cache. **If you use the modules directly on such a tenant, set it yourself.**
+
 - **`quickstart/azure-single` can open the SAT landing pages to targets.** It did not take `phish_allowed_cidrs`, so only the admin CIDRs could reach them and a live campaign recorded no clicks. The default (inherit `allowed_cidrs`) is unchanged.
 
 - **`quickstart/deploy.sh` no longer stops AWS CloudShell users at the first step.** AWS CloudShell has no Terraform, so the script exited saying both Cloud Shells ship it. It now offers to download a checksum-verified Terraform into `~/bin`, as the AWS runbook does by hand.

@@ -830,7 +830,7 @@ pick_state_backend() {
   fi
 }
 
-# The cache this deploys is a service Microsoft has dated. Say so at deploy time,
+# Azure Cache for Redis is a service Microsoft has dated. Say so at deploy time,
 # not after the customer has built a three-year plan on it.
 warn_about_redis_retirement() {
   [ "$CLOUD" = azure ] || return 0
@@ -839,13 +839,13 @@ warn_about_redis_retirement() {
   say ""
   head2 "One thing to know about the cache"
   warn "Azure Cache for Redis is being retired by Microsoft."
-  note "Basic / Standard / Premium retire 2028-09-30; Enterprise 2027-03-31."
-  note "This module still provisions it, and it is fully supported until then."
+  note "Basic / Standard / Premium retire 2028-09-30; Enterprise 2027-03-31, and"
+  note "Azure already refuses new caches to tenants that never had one."
   note ""
-  note "The successor, Azure Managed Redis, is zone-redundant by default and costs"
-  note "materially less (about \$26/month against \$101 at 1 GB). If your deployment"
-  note "is expected to run past 2028, plan the migration — and do NOT buy the"
-  note "Premium tier for zone redundancy, because the successor includes it."
+  note "The images do not use Redis, so this deployment is written with"
+  note "enable_managed_redis = false and does not create one. If you turn it on, do"
+  note "NOT buy the Premium tier for zone redundancy: the successor, Azure Managed"
+  note "Redis, includes it for less."
   note "See AZURE_COST_SHAPES.md for the verified comparison."
 }
 
@@ -1013,6 +1013,9 @@ build_settings() {
     if [ "$CLOUD" = azure ]; then
       SETTINGS+=("vmss_min_count = ${MIN_COUNT}" "vmss_default_count = ${MIN_COUNT}" "vmss_max_count = ${MAX_COUNT}")
       SETTINGS+=("db_replica_count = ${REPLICAS:-0}")
+      # Unused by the images, and refused to tenants that never had one. Only a
+      # new configuration is written here: an existing one is resumed, not redone.
+      SETTINGS+=("enable_managed_redis = false")
     else
       SETTINGS+=("asg_min_size = ${MIN_COUNT}" "asg_desired_capacity = ${MIN_COUNT}" "asg_max_size = ${MAX_COUNT}")
       SETTINGS+=("db_read_replica_count = ${REPLICAS:-0}")

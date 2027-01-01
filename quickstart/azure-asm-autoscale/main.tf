@@ -140,6 +140,12 @@ variable "db_replica_count" {
   default     = 0
 }
 
+variable "enable_managed_redis" {
+  description = "Create an Azure Cache for Redis, which the images do not use. terraform.tfvars.example sets false: Azure refuses it to tenants that had none before April 2026. The default stays true so that a deployment which already has one keeps it."
+  type        = bool
+  default     = true
+}
+
 variable "alert_email" {
   description = "Where scale and health alerts go. Null creates no email receiver."
   type        = string
@@ -195,6 +201,8 @@ module "hailbytes_asm" {
   db_replica_count   = var.db_replica_count
 
   accept_marketplace_terms = local.accept_terms
+
+  enable_managed_redis = var.enable_managed_redis
 
   # Globally unique, purge-protected, and reserved for 30 days after a destroy:
   # see the same setting in ../azure-ha/main.tf. Do NOT add this to a live

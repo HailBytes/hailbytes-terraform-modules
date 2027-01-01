@@ -13,6 +13,11 @@ ssh_public_key = "ssh-ed25519 AAAA...REPLACE user@host"
 # terms (accept them once with ../preflight-azure.sh autoscale --product asm --accept-terms).
 # customer = "acme"
 
+# The images do not use Redis, and Azure no longer lets a tenant that never had
+# an Azure Cache for Redis create one. If this deployment already has a cache and
+# you want to keep it, leave this line out.
+enable_managed_redis = false
+
 # Scale. Every running instance meters $0.24/vCPU-hour.
 # vm_size          = "Standard_D2s_v3"
 # vmss_min_count   = 2
