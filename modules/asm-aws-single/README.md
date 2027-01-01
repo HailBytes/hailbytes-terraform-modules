@@ -10,7 +10,7 @@ This module is a thin wrapper around [`modules/single-vm/aws`](../single-vm/aws)
 
 ```hcl
 module "hailbytes_asm" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-aws-single?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-aws-single?ref=f921324997fb155851a49559dbc19067b1be1d22"
 
   # ... see modules/single-vm/aws/README.md for required and optional variables
 }

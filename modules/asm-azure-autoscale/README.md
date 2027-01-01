@@ -10,7 +10,7 @@ This module is a thin wrapper around [`modules/unlimited-scale/azure`](../unlimi
 
 ```hcl
 module "hailbytes_asm" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-azure-autoscale?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/asm-azure-autoscale?ref=f921324997fb155851a49559dbc19067b1be1d22"
 
   # Unused by the images, and Azure refuses it to tenants that never had one.
   # Leave this out only if an existing deployment already has a cache to keep.

@@ -128,7 +128,7 @@ not meter.
 
 ```hcl
 module "hailbytes_sat_ha" {
-  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/ha-hot-hot/aws?ref=33b5fc155facecec15257c825c3ea4c566ce671c"
+  source = "github.com/hailbytes/hailbytes-terraform-modules//modules/ha-hot-hot/aws?ref=f921324997fb155851a49559dbc19067b1be1d22"
 
   # instance_type now defaults to m6i.2xlarge (8 vCore). One size variable is
   # applied to BOTH nodes by design, so an asymmetric pair is unexpressible:
